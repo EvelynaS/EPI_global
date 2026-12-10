@@ -1,0 +1,766 @@
+---
+title: "Graphs"
+author: "Evelyn Sanchez"
+date: "2026-11-23"
+output: html_document
+---
+
+```{r}
+#-----Create Folder for imaged
+dir.create(file.path(dir_maps, "Graphs"), showWarnings = FALSE)
+dir_graph<-file.path(dir_maps, "Graphs/")
+```
+
+
+```{r}
+#Read geographies needed (collected and saved )
+country_adm0   <- st_read(paste0(dir_shp, country, "_", "country_borders.shp"))
+#df_epi<-df_epi
+df_epi$city_id<-df_epi$ID_UC_G0
+df_epi$city_nm<-df_epi$GC_UCN_MAI
+
+#df_epi<-left_join(df_epi, gdp_spt, by="ID_UC_G0")
+#gdp_spt<-read.csv(paste0(dir_index, "KEN_uc_gdp_spatial.csv"))
+
+
+#Corridor classification
+df_epi$corridor_name<-"Main Corridor" #if only one corridor
+
+
+#Default, only one corridor, if more corridors are considered adjust
+corridor_pal   <- c("Main Corridor"  = "#2E86AB",
+                    "Other Cities"     = "#f8f8f8" )#,
+                   # "Add other corridors" = "#27AE60",
+                   # "Add other corridors"   = "#C0392B")
+
+corridor_order <- c("Main Corridor",
+                    "Other Cities"
+                    #add other corridors if needed
+                    )
+df_epi <- df_epi %>%
+  mutate(
+    corridor_name     = factor(corridor_name, levels = corridor_order),
+    corridor_viz = corridor_name
+  )
+#df_epi$corridor_viz
+```
+
+```{r}
+# Theme
+clr_bg     <- "#FFFFFF"; clr_text   <- "#1C1C1C"
+clr_subtle <- "#888888"; clr_accent <- "#C0392B"
+clr_na     <- "#D5D5D5"
+
+theme_epi <- function(base_size = 11) {
+  theme_minimal(base_size = base_size) +
+    theme(plot.background  = element_rect(fill = clr_bg, color = NA),
+          panel.background = element_rect(fill = clr_bg, color = NA),
+          panel.grid.major = element_line(color = "#F0F0F0", linewidth = 0.4),
+          panel.grid.minor = element_blank(),
+          axis.text        = element_text(color = clr_text, size = 8),
+          axis.title       = element_text(color = clr_text, size = 9, face = "bold"),
+          plot.title       = element_text(color = clr_text, size = 13, face = "bold",
+                                          margin = margin(b = 4)),
+          plot.subtitle    = element_text(color = clr_subtle, size = 9,
+                                          margin = margin(b = 10)),
+          plot.caption     = element_text(color = clr_subtle, size = 7, hjust = 0,
+                                          margin = margin(t = 8)),
+          legend.background = element_rect(fill = clr_bg, color = NA),
+          legend.key       = element_rect(fill = clr_bg, color = NA),
+          legend.title     = element_text(size = 8, face = "bold"),
+          legend.text      = element_text(size = 8),
+          strip.text       = element_text(face = "bold", size = 9),
+          plot.margin      = margin(16, 16, 16, 16))
+}
+
+theme_map <- function() {
+  theme_void(base_size = 11) +
+    theme(plot.background  = element_rect(fill = clr_bg, color = NA),
+          plot.title       = element_text(face = "bold", size = 13, color = clr_text,
+                                          margin = margin(b = 4)),
+          plot.subtitle    = element_text(size = 9, color = clr_subtle,
+                                          margin = margin(b = 8)),
+          plot.caption     = element_text(size = 7, color = clr_subtle, hjust = 0,
+                                          margin = margin(t = 8)),
+          legend.position  = "bottom", legend.box = "vertical",
+          legend.title     = element_text(size = 8, face = "bold"),
+          legend.text      = element_text(size = 7.5),
+          legend.spacing.y = unit(0.2, "cm"),
+          plot.margin      = margin(16, 16, 16, 16))
+}
+
+scale_fill_epi <- function(...) {
+  scale_fill_gradientn(
+    colours = c("#2C3E6B","#5B8DB8","#DDDDDD","#E67E22","#C0392B"),
+    values  = scales::rescale(c(0, 30, 50, 70, 100)),
+    limits  = c(0, 100), name = "EPI Score",
+    na.value = clr_na,
+    guide   = guide_colorbar(title.position = "top",
+                             barwidth  = unit(5, "cm"),
+                             barheight = unit(0.35, "cm"),
+                             ticks.colour = clr_text), ...)
+}
+
+scale_size_pop <- function(range = c(1.5, 12)) {
+  pop_label_fmt <- function(x) {
+    ifelse(is.na(x), NA_character_,
+           ifelse(x >= 1e6,
+                  paste0(format(round(x / 1e6, 1), trim = TRUE,
+                                drop0trailing = TRUE), "m"),
+                  paste0(format(round(x / 1e3, 0), trim = TRUE,
+                                big.mark = ","), "k")))
+  }
+  scale_size_continuous(range  = range,
+                        labels = pop_label_fmt, name = "Population",
+                        guide  = guide_legend(title.position = "top",
+                                              override.aes = list(fill = clr_subtle,
+                                                                  color = "grey40",
+                                                                  stroke = 0.3,
+                                                                  alpha = 0.7)))
+}
+
+#--------------- Classify component function  -------------
+#Uses the same variables established for the index
+classify_component <- function(vt) {
+  dplyr::case_when(
+    vt %in% unlist(EP) ~ "Economic Potential",
+    vt %in% unlist(LI) ~ "Local Infrastructure",
+    vt %in% unlist(AG) ~ "Agglomeration",
+    TRUE                        ~ NA_character_
+  )
+}
+
+```
+
+
+```{r}
+
+classify_component <- function(vt) {
+  dplyr::case_when(
+    vt %in% unlist(EP) ~ "Economic Potential",
+    vt %in% unlist(LI) ~ "Local Infrastructure",
+    vt %in% unlist(AG) ~ "Agglomeration",
+    TRUE                        ~ NA_character_
+  )
+}
+
+# ============================================================
+# 1.  PLOT 1 - Sub-variable distributions by component
+# ============================================================
+
+comp_fills <- c("Economic Potential"    = "#E07B54",
+                "Local Infrastructure" = "#5B8DB8",
+                "Agglomeration"        = "#6BAF92")
+
+
+
+# Option 1: Only select variables that belong to EP, LI, or AG
+active_vars <- c(EP, LI, AG)
+
+p1<-df_epi %>%
+  st_drop_geometry() %>%
+  dplyr::select(city_id, all_of(active_vars)) %>%
+  pivot_longer(-city_id, names_to = "variable", values_to = "score") %>%
+  mutate(
+    component = factor(classify_component(variable), levels = names(comp_fills)),
+    label     = unname(var_labels[variable])
+  ) %>%
+  ggplot(aes(x = reorder_within(label, score, component, fun = median),
+             y = score, fill = component)) +
+  geom_boxplot(color = clr_text, alpha = 0.75, outlier.shape = 21,
+               outlier.size = 1.2, linewidth = 0.4, width = 0.6) +
+  geom_jitter(width = 0.15, size = 0.8, alpha = 0.25, color = clr_text) +
+  scale_fill_manual(values = comp_fills) +
+  scale_x_reordered() +
+  facet_wrap(~component, scales = "free_y", ncol = 1) +
+  coord_flip() +
+  labs(title    = "EPI Sub-Variables by Component",
+       subtitle = paste0("Z-scores; sorted by median within each component. "),
+       x = NULL, y = "Z-Score", caption = paste0("Source: ", type_country, " EPI Analysis")) +
+  theme_epi() +
+  theme(legend.position = "none", panel.spacing = unit(1,"lines"))
+
+ggsave(file.path(paste0(dir_graph), "01_subvariables.png"),    p1,         width =  6, height =  8, dpi = 300, bg = clr_bg)
+
+```
+
+```{r}
+# ============================================================
+# 3.  PLOT 3 - EPI by city size (universe only)
+# ============================================================
+# city_size in the .dta uses a LITERAL backslash-n in the level
+# strings, not a real newline. Rather than hardcode the levels (which
+# would mismatch), we order the levels by their implied population
+# band derived from the string content, and relabel with real newlines
+# for display.
+
+size_rank <- function(x) {
+  case_when(
+    grepl("Small",  x) ~ 1L,
+    grepl("Medium", x) ~ 2L,
+    grepl("Very Large",  x) ~ 4L,
+    grepl("Large",  x) ~ 3L,
+    TRUE               ~ NA_integer_
+  )
+}
+
+# Build an ordered factor from whatever the data actually contains,
+# then map to clean display labels with real newlines.
+size_display <- c(
+  "Small"  = "Small\n(50-100k)",
+  "Medium" = "Medium(>100k-250k)",
+  "Large"  = "Large (>250k-1M)",
+  "Very Large" = "Very Large\n(>1M)"
+)
+
+size_pal <- c("Small\n(50-100k)"          = "#A8DADC",
+              "Medium(>100k-250k)" = "#457B9D",
+              "Large (>250k-1M)"  = "#1D3557",
+              "Very Large\n(>1M)"= "#1D3570")
+
+p3 <- df_epi %>%
+  st_drop_geometry() %>%
+  mutate(
+    size_key = case_when(
+      grepl("Small",  city_size) ~ "Small",
+      grepl("Medium", city_size) ~ "Medium",
+      grepl("Very Large",  city_size) ~ "Very Large",
+      grepl("Large",  city_size) ~ "Large",
+      TRUE                        ~ NA_character_
+    ),
+    city_size_disp = factor(unname(size_display[size_key]),
+                            levels = unname(size_display))
+  ) %>%
+  filter(!is.na(city_size_disp)) %>%
+  ggplot(aes(x = city_size_disp, y = Indx_res, fill = city_size_disp)) +
+  geom_boxplot(color = clr_text, alpha = 0.8, outlier.shape = 21,
+               linewidth = 0.5, width = 0.5, na.rm = TRUE) +
+  geom_jitter(aes(color = city_size_disp), width = 0.14, size = 1.8,
+              alpha = 0.45, show.legend = FALSE, na.rm = TRUE) +
+  scale_fill_manual(values  = size_pal, drop = FALSE) +
+  scale_color_manual(values = size_pal, drop = FALSE) +
+  scale_x_discrete(drop = FALSE) +
+  scale_y_continuous(limits = c(0,100), breaks = seq(0,100,20)) +
+  geom_hline(yintercept = 50, linetype = "dashed", color = clr_accent, linewidth = 0.5) +
+  labs(title    = "EPI by City Size",
+       #subtitle = paste0("Universe only (Lusaka excluded). "),
+       x = NULL, y = "EPI Score (0\u2013100)",
+       caption = paste0("Source: ", type_country,  " EPI Analysis")) +
+  theme_epi() + theme(legend.position = "none")
+
+ggsave(file.path(paste0(dir_graph), "02_epi_city_size.png"),    p3,         width =  7, height =  6, dpi = 300, bg = clr_bg)
+```
+
+
+```{r}
+# ============================================================
+# 6.  PLOT 6 - National EPI map
+# ============================================================
+#corridor_shp<-st_read(corridor, quiet = TRUE)
+#corr_dist_km <- if (nrow(corridor_shp) > 0) {
+ # corridor_shp <- corridor_shp %>%
+  #  st_transform(distance_crs) %>%
+  #  st_make_valid() %>%
+   # st_union() 
+
+country_adm0 <- sf::st_transform(country_adm0, crs = distance_crs)
+corridor_shp <- sf::st_transform(corridor_shp, crs = distance_crs)
+df_epi <- sf::st_transform(df_epi, crs = distance_crs)
+
+#Default population will be GHSL population, if different please adjust
+df_epi$population<-df_epi$ghsl_pop
+
+#Merge epi data with centroids
+cent_country2<-df_epi%>%
+  st_centroid() %>%
+  mutate(lon = st_coordinates(.)[,1], lat = st_coordinates(.)[,2])
+
+
+top10 <- cent_country2 %>%
+  arrange(desc(population)) %>% slice_head(n = 10) %>%
+  mutate(map_label = city_nm)
+
+p6 <- ggplot() +
+  geom_sf(data = country_adm0, fill = "#EDE8DF", color = NA) +
+  geom_sf(data = corridor_shp, fill = "grey8", color = "grey40")+
+  #geom_sf(data = zmb_adm1, fill = NA, color = "#C8BFB0", linewidth = 0.3) + #No state boundaries for now
+  geom_sf(data = country_adm0, fill = NA, color = clr_text, linewidth = 0.6) +
+  
+  geom_sf(data = cent_country2, # %>% # filter(!is_lusaka),
+          aes(size = population, fill = Indx_res),
+          shape = 21, color = "grey40", stroke = 0.3, alpha = 0.88) +
+  scale_fill_epi() + scale_size_pop() +
+  #geom_sf(data = cent_country2, #%>% #filter(is_lusaka),
+   #       aes(size = population),
+    #      shape = 21, fill = clr_na, color = "grey30", stroke = 0.4, alpha = 0.9,
+    #      show.legend = FALSE) +
+  ggrepel::geom_label_repel(
+    data = top10,
+    aes(x = lon, y = lat, label = map_label), inherit.aes = FALSE,
+    size = 2.5, fontface = "bold", color = clr_text,
+    fill = alpha("white", 0.85), label.size = 0.2, label.r = unit(0.15,"lines"),
+    box.padding = 0.4, point.padding = 0.3, segment.color = "grey50",
+    segment.size = 0.3, min.segment.length = 0, max.overlaps = Inf, seed = 42) +
+  coord_sf(crs = st_crs(4326)) +
+  labs(title    = paste0("Economic Potential Index ", type_country,   "Urban Centres"),
+       subtitle = paste0("Dot size = population; colour = EPI score (0\u2013100)"),
+       caption  = paste0( "Sources: GHSL-UCDB ", type_country, " EPI | GADM boundaries")) +
+  theme_map()
+
+class(country_adm0)
+
+ggsave(file.path(paste0(dir_graph), "03_epi_map_national.png"),    p6,         width =  7, height =  6, dpi = 300, bg = clr_bg)
+```
+
+```{r}
+# ============================================================
+# 7.  PLOT 7 Zoomed maps
+# ============================================================
+
+# 1. Calculate bounding box around corridor cities (in EPSG:4326) with a 15% margin
+bb <- st_bbox(cent_country2)
+
+x_pad <- (bb["xmax"] - bb["xmin"]) * 0.15
+y_pad <- (bb["ymax"] - bb["ymin"]) * 0.15
+
+xlim_zoom <- c(bb["xmin"] - x_pad, bb["xmax"] + x_pad)
+ylim_zoom <- c(bb["ymin"] - y_pad, bb["ymax"] + y_pad)
+
+# Convert the zoom window into an sf polygon to draw the red box on the mini-map
+zoom_box <- st_as_sfc(st_bbox(c(
+  xmin = unname(xlim_zoom[1]), ymin = unname(ylim_zoom[1]),
+  xmax = unname(xlim_zoom[2]), ymax = unname(ylim_zoom[2])
+), crs = 4326))
+
+# Main zoomed map
+p6_main <- ggplot() +
+  geom_sf(data = country_adm0, fill = "#EDE8DF", color = NA) +
+  geom_sf(data = corridor_shp, fill = "grey8", color = "grey40") +
+  geom_sf(data = country_adm0, fill = NA, color = clr_text, linewidth = 0.6) +
+  geom_sf(data = cent_country2,
+          aes(size = population, fill = Indx_res),
+          shape = 21, color = "grey40", stroke = 0.3, alpha = 0.88) +
+  scale_fill_epi() + 
+  scale_size_pop() +
+  ggrepel::geom_label_repel(
+    data = top10,
+    aes(x = lon, y = lat, label = map_label), inherit.aes = FALSE,
+    size = 2.5, fontface = "bold", color = clr_text,
+    fill = alpha("white", 0.85), label.size = 0.2, label.r = unit(0.15, "lines"),
+    box.padding = 0.4, point.padding = 0.3, segment.color = "grey50",
+    segment.size = 0.3, min.segment.length = 0, max.overlaps = Inf, seed = 42
+  ) +
+  # Zoom to the buffered point extent
+    coord_sf(crs = st_crs(4326), xlim = xlim_zoom, ylim = ylim_zoom, expand = FALSE) +
+  labs(
+    title    = paste0("Economic Potential Index ", type_country, " Urban Centres"),
+    subtitle = "Dot size = population; colour = EPI score (0\u2013100)",
+    caption  = paste0("Sources: GHSL-UCDB ", type_country, " EPI | GADM boundaries")
+  ) +
+  theme_map()
+
+# 3. Mini locator map showing the full country + zoom rectangle
+p6_inset <- ggplot() +
+  geom_sf(data = country_adm0, fill = "#EDE8DF", color = clr_text, linewidth = 0.3) +
+  geom_sf(data = corridor_shp, fill = "grey40", color = NA) +
+  geom_sf(data = zoom_box, fill = alpha("#E07B54", 0.2), color = "#C0392B", linewidth = 0.6) +
+  coord_sf(crs = st_crs(4326)) +
+  theme_void() +
+  theme(
+    panel.background = element_rect(fill = alpha("white", 0.9), color = "grey50", linewidth = 0.4)
+  )
+
+# 4. Combine main map + inset (placed in bottom-right corner)
+p6_zoom <- p6_main + 
+  inset_element(
+    p6_inset, 
+    left   = 0.80,  # Moved closer to 1.0 -> narrower width (20% of panel instead of 26%)
+    bottom = 0.78,  # Moved up near 1.0 -> places it at the top (20% height instead of 26%)
+    right  = 0.98,  # Keeps a small 2% margin from the right edge
+    top    = 0.98,  # Keeps a small 2% margin from the top edge
+    align_to = "panel")
+
+ggsave(file.path(dir_graph, "04_map_epi_national_zoom.png"), p6_zoom,         width =  7, height =  7, dpi = 300, bg = clr_bg)
+```
+
+
+```{r}
+# ============================================================
+# 10.  SCATTERPLOT - EPI vs Potential - Chose variable for potential (national)
+# ============================================================
+
+#Add preformance leve & source
+
+
+make_epi_scatter <- function(y_var,
+                             y_label,
+                             x_var,
+                             plot_title,
+                             plot_subtitle_units,
+                             caption_text,
+                             log_y = F,
+                             y_format = label_number(
+                               accuracy = 0.01,
+                               big.mark = ","
+                             )) {
+
+  d_universe <- df_epi %>%
+    filter(
+      is.finite(.data[[y_var]]),
+      is.finite (.data[[x_var]])# (Indx_res)
+    )
+
+  # A logarithmic axis requires strictly positive values
+  if (log_y) {
+    d_universe <- d_universe %>%
+      filter(.data[[y_var]] > 0)
+  }
+
+  if (nrow(d_universe) == 0) {
+    stop("No valid observations remain for this plot.")
+  }
+
+  d_plot <- d_universe
+
+  y_med   <- median(d_plot[[y_var]])
+  y_range <- range(d_plot[[y_var]])
+
+  # Calculate spacing on the chosen axis scale
+  axis_range <- if (log_y) log10(y_range) else y_range
+  axis_pad <- diff(axis_range) * 0.10
+
+  # Allow plotting even when every y value is identical
+  if (axis_pad == 0) {
+    axis_pad <- if (log_y) 0.1 else max(abs(axis_range), 1) * 0.1
+  }
+
+  # Convert axis positions back to original units
+  to_original <- function(x) {
+    if (log_y) 10^x else x
+  }
+
+  y_lim <- to_original(
+    c(axis_range[1] - axis_pad, axis_range[2] + axis_pad)
+  )
+
+  quad_y_low  <- to_original(axis_range[1] - axis_pad * 0.5)
+  quad_y_high <- to_original(axis_range[2] + axis_pad * 0.5)
+  
+  quad_df <- data.frame(
+    x     = c(12.5, 87.5, 12.5, 87.5),
+    y     = c(quad_y_low, quad_y_low, quad_y_high, quad_y_high),
+    label = c(paste0("Low potential\nLow ",  y_label),
+              paste0("High potential\nLow ", y_label),
+              paste0("Low potential\nHigh ", y_label),
+              paste0("High potential\nHigh ", y_label))
+  )
+
+    rho <- suppressWarnings(
+  cor( 
+    d_universe[[x_var]] #
+    #d_universe$Indx_res
+      , d_universe[[y_var]], method = "spearman",
+    use = "complete.obs"))
+
+  
+  p <- ggplot(d_plot, aes(x = 
+                            .data[[x_var]]
+                         # Indx_res
+                          , y = .data[[y_var]])) +
+    annotate("rect", xmin =  0, xmax =  50,
+             ymin = y_med, ymax = y_lim[2], fill = "#FFF3CD", alpha = 0.40) +
+    annotate("rect", xmin = 50, xmax = 100,
+             ymin = y_med, ymax = y_lim[2], fill = "#D4EDDA", alpha = 0.40) +
+    annotate("rect", xmin =  0, xmax =  50,
+             ymin = y_lim[1], ymax = y_med, fill = "#F8D7DA", alpha = 0.40) +
+    annotate("rect", xmin = 50, xmax = 100,
+             ymin = y_lim[1], ymax = y_med, fill = "#D1ECF1", alpha = 0.40) +
+    geom_vline(xintercept = 50,    linetype = "solid",
+               color = "#444444", linewidth = 0.60) +
+    geom_hline(yintercept = y_med, linetype = "solid",
+               color = "#444444", linewidth = 0.60) +
+    geom_point(aes(fill = corridor_viz, size = population),
+               shape = 21, color = "grey30", stroke = 0.3, alpha = 0.85) +
+    geom_text(data = quad_df,
+              aes(x = x, y = y, label = label), inherit.aes = FALSE,
+              size = 2.8, fontface = "italic", color = "#555555",
+              hjust = 0.5, lineheight = 1.15) +
+    ggrepel::geom_label_repel(
+      data = d_plot, #%>% filter(corridor_viz %in% real_corridors),
+      aes(label = city_nm, 
+          color = as.character(corridor_viz)),
+      size = 2.1, fontface = "bold",
+      fill = alpha("white", 0.80), label.size = 0.12, label.r = unit(0.10, "lines"),
+      box.padding = 0.35, point.padding = 0.25, segment.size = 0.25,
+      min.segment.length = 0.1, max.overlaps = Inf, seed = 42,
+      show.legend = FALSE) +
+    scale_fill_manual(values = corridor_pal, name = "Corridor",
+                      #breaks = real_corridors,
+                      guide  = guide_legend(title.position = "top",
+                                            override.aes = list(size = 4, stroke = 0.5))) +
+    scale_colour_manual(values = corridor_pal, guide = "none") +
+    scale_size_continuous(range  = c(1.5, 9),
+                          labels = label_comma(scale = 1e-3, suffix = "k"),
+                          name   = "Population",
+                          guide  = guide_legend(title.position = "top")) +
+    scale_x_continuous(limits = c(0, 100), breaks = seq(0, 100, 25)) +
+    (if (log_y) {
+  scale_y_log10(limits = y_lim, labels = y_format)
+} else {
+  scale_y_continuous(limits = y_lim, labels = y_format)
+}) +
+    labs(title    = plot_title,
+         subtitle = paste0(
+           "Vertical line: EPI = 50. Horizontal line: median = ",
+           if (log_y) "Y-axis: logarithmic. " else "Y-axis: linear. ",
+           formatC(y_med, format = "g", digits = 3),
+           " ", plot_subtitle_units,
+           "\nComputed on the universe, n = ",
+           nrow(d_universe)),
+         x        = "EPI Score (0\u2013100)",
+         y        = y_label,
+         caption  = caption_text) +
+    theme_epi() +
+    theme(legend.position  = "right",
+          panel.grid.major = element_line(color = "#F0F0F0", linewidth = 0.3))
+  
+  return(p)
+}
+
+```
+
+
+```{r}
+#Run with Spatial GDP
+pref_label <- "GDP PC (2022) spatial"
+pref_source<-"Spatial GDP raster"
+
+p_scatter_epi_performance <- make_epi_scatter(
+  y_var               = "gdp_pc",
+  y_label             = pref_label,
+   x_var = "Indx_res",
+  plot_title          = paste0("EPI Score vs ", pref_label, "\n", type_country),
+  plot_subtitle_units = "",
+  caption_text        = paste0("Source: ", type_country, " EPI Analysis, ", pref_source),
+  log_y = F
+)
+
+ggsave(file.path(dir_graph, "scatter_epi_vs_performance_spatialGDP.png"),    p_scatter_epi_performance, width = 8, height =  6.5, dpi = 300, bg = clr_bg)
+
+
+
+################## ONLY FOR KENYA ################
+#Run with offical GDP
+pref_label <- "GVA PC (2023)"
+pref_source<-"KNBS Gross County Product 2024, , $KSh(M)"
+
+p_scatter_epi_performance <- make_epi_scatter(
+  y_var               = "pc_GCP",
+  y_label             = pref_label,
+   x_var  = "Indx_res",
+  plot_title          = paste0("EPI Score vs ", pref_label, "\n", type_country),
+  plot_subtitle_units = "",
+  caption_text        = paste0("Source: ", type_country, " EPI Analysis, ", pref_source),
+  log_y = F
+)
+
+ggsave(file.path(dir_graph, "scatter_epi_vs_performance_official_GDP.png"),    p_scatter_epi_performance, width = 8, height =  6.5, dpi = 300, bg = clr_bg)
+
+```
+
+
+```{r}
+# ============================================================
+# 10.  City profiles
+# ============================================================
+
+# ============================================================
+# 12.  CITY PROFILE CARDS (map + indicator bars, stacked)
+# ============================================================
+#  a top panel showing the city's
+# location at NATIONAL frame (the city highlighted, its
+# nearest neighbours labelled), and a bottom panel with a horizontal
+# bar chart of standardised sub-indicators grouped and coloured by
+# pillar, sorted within pillar, with value labels. 
+#
+
+#Set up variables
+
+profile_vars<-active_vars
+profile_labels <- var_labels[profile_vars]
+cities_ctr <- cent_country2 %>%
+  sf::st_transform(4326)
+
+# --- TOP PANEL: national location map -----------------------------------
+make_card_map <- function(city_row_ctr, n_neighbours = 6) {
+  
+  this_lon <- city_row_ctr$lon
+  this_lat <- city_row_ctr$lat
+  this_nm  <- city_row_ctr$city_nm
+  this_epi  <- round(city_row_ctr$Indx_res, 0)
+  this_rank  <- city_row_ctr$Indx_rank
+  
+  others <- cities_ctr %>%
+    st_drop_geometry() %>%
+    filter(city_nm != this_nm, !is.na(lon), !is.na(lat))
+  
+  others$dist_km <- geosphere::distHaversine(
+    cbind(others$lon, others$lat),
+    c(this_lon, this_lat)
+  ) / 1000
+  
+  nbr_lbl <- others %>%
+    arrange(dist_km) %>%
+    slice_head(n = n_neighbours)
+
+  
+  p <- ggplot() +
+    geom_sf(data = country_adm0, fill = "#EAF1F8") +
+    geom_sf(data = country_adm0, fill = NA, color = clr_text, linewidth = 0.6) +
+    geom_sf(data = corridor_shp, fill = "grey40", color = "grey40") +
+    geom_point(data = nbr_lbl, aes(x = lon, y = lat),
+               size = 2.2, color = "#7F8C8D", alpha = 0.8) +
+    ggrepel::geom_text_repel(
+      data = nbr_lbl, aes(x = lon, y = lat, label = city_nm),
+      size = 3.2, color = "#5D6D7E", fontface = "plain",
+      box.padding = 0.3, point.padding = 0.2, segment.size = 0.2,
+      segment.color = "#BDC3C7", min.segment.length = 0,
+      max.overlaps = Inf, seed = 42)
+
+  
+  p <- p +
+    geom_point(data = city_row_ctr %>% st_drop_geometry(),
+               aes(x = lon, y = lat), size = 5.5,
+               color = "#2E86AB", alpha = 0.95) +
+    ggrepel::geom_label_repel(
+      data = city_row_ctr %>% st_drop_geometry(),
+      aes(x = lon, y = lat, label = city_nm),
+      size = 4.4, fontface = "bold", color = clr_text,
+      fill = alpha("white", 0.92), label.size = 0.30,
+      label.r = unit(0.12, "lines"), box.padding = 0.6,
+      point.padding = 0.4, segment.color = "#2E86AB",
+      segment.size = 0.4, min.segment.length = 0, seed = 42) +
+    coord_sf(crs = st_crs(4326)) +
+    labs(title = paste0(this_nm, ", EPI Score: ", this_epi, " Rank: ", this_rank),
+         subtitle= paste0("Location among ",  type_country, " urban centres")) +
+    theme_void(base_size = 14) +
+    theme(plot.background = element_rect(fill = clr_bg, color = NA),
+          plot.title      = element_text(face = "bold", size = 16, color = clr_text,
+                                         hjust = 0.5, margin = margin(b = 4)),
+          plot.margin     = margin(10, 10, 6, 10))
+  
+  return(p)
+}
+
+
+# --- BOTTOM PANEL: indicator bar chart ----------------------------------
+make_card_bars <- function(city_row_epi) {
+  
+  bars <- tibble::tibble(
+  variable = profile_vars,
+  label = unname(profile_labels[profile_vars]),
+  score = as.numeric(unlist(
+    sf::st_drop_geometry(city_row_epi)[profile_vars],
+    use.names = FALSE
+  ))
+) %>%
+  dplyr::mutate(
+    component = factor(
+      classify_component(variable),
+      levels = names(comp_fills)
+    )
+  ) %>%
+  dplyr::filter(!is.na(component)) %>%
+  dplyr::arrange(component, dplyr::desc(score)) %>%
+  dplyr::mutate(
+  variable = factor(variable, levels = rev(unique(variable))))
+  
+  x_rng <- range(bars$score, na.rm = TRUE)
+  x_pad <- max(0.4, diff(x_rng) * 0.18)
+  
+  ggplot(bars, aes(x = variable, y = score, fill = component)) +
+    geom_col(width = 0.72, alpha = 0.92) +
+    geom_hline(yintercept = 0, color = clr_text, linewidth = 0.5) +
+    scale_x_discrete(labels = profile_labels) +
+    geom_text(aes(label = sprintf("%+.2f", score),
+                  hjust = if_else(score >= 0, -0.18, 1.18)),
+              size = 3.8, fontface = "bold", color = clr_text) +
+   scale_fill_manual(values = comp_fills, name = "Component") +
+    scale_y_continuous(limits = c(x_rng[1] - x_pad, x_rng[2] + x_pad)) +
+    coord_flip() +
+    labs(title    = "EPI indicators, standardized",
+         subtitle = "Grouped by component, sorted within component\n z-score (0 = mean of the analytical universe)",
+         x = NULL, y = NULL,
+         caption  = paste0("Source: ", type_country, " EPI Analysis  \u00b7  GHSL Urban Centre Database")) +
+    theme_minimal(base_size = 14) +
+    theme(plot.background    = element_rect(fill = clr_bg, color = NA),
+          panel.background   = element_rect(fill = clr_bg, color = NA),
+          panel.grid.major.y = element_blank(),
+          panel.grid.minor   = element_blank(),
+          panel.grid.major.x = element_line(color = "#EFEFEF", linewidth = 0.4),
+          axis.text.y        = element_text(size = 11.5, color = clr_text),
+          axis.text.x        = element_text(size = 11,   color = clr_subtle),
+          plot.title         = element_text(face = "bold", size = 15, color = clr_text,
+                                            hjust = 0.5, margin = margin(b = 2)),
+          plot.subtitle      = element_text(size = 11, color = clr_subtle,
+                                            hjust = 0.5, margin = margin(b = 8)),
+          plot.caption       = element_text(size = 9,  color = clr_subtle,
+                                            hjust = 0.5, margin = margin(t = 8)),
+          legend.position    = "right",
+          legend.title       = element_text(size = 11, face = "bold"),
+          legend.text        = element_text(size = 11),
+          plot.margin        = margin(6, 14, 10, 14))
+}
+
+# --- COMBINE the two panels into one stacked card -----------------------
+make_city_profile_card <- function(city_id_target) {
+  
+  city_row_epi <- df_epi %>% filter(city_id == city_id_target)
+  city_row_ctr <- cities_ctr %>% filter(city_id == city_id_target)
+  
+  p_map  <- make_card_map(city_row_ctr)
+  p_bars <- make_card_bars(city_row_epi)
+  
+  p_map / p_bars + patchwork::plot_layout(heights = c(1, 1.15))
+}
+
+# --- SAVE all corridor city profiles ------------------------------------
+save_city_profile_cards <- function(cities_to_plot, output_dir) {
+
+  card_sub <- file.path(output_dir, "city_profiles")
+  dir.create(card_sub, recursive = TRUE, showWarnings = FALSE)
+
+  for (i in seq_len(nrow(cities_to_plot))) {
+
+    cid <- cities_to_plot$city_id[i]
+    cnm <- cities_to_plot$city_nm[i]
+
+    safe_name <- gsub("[^A-Za-z0-9_-]", "_", cnm)
+    safe_id   <- gsub("[^A-Za-z0-9_-]", "_", as.character(cid))
+
+    out_file <- file.path(
+      card_sub,
+      paste0("profile_", safe_id, "_", safe_name, ".png")
+    )
+
+    card <- make_city_profile_card(cid)
+    if (is.null(card)) next
+
+    ggplot2::ggsave(
+      filename = out_file,
+      plot = card,
+      width = 8,
+      height = 10,
+      dpi = 300,
+      bg = clr_bg
+    )
+
+    message("Saved: ", cnm)
+  }
+
+  message("City profile cards saved to: ", card_sub)
+}
+
+
+```
+

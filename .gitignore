@@ -1,0 +1,13 @@
+# RStudio and macOS temporary files
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
+.DS_Store
+
+# Unneeded formatted copy of this file
+/.gitignore.rtf
+
+# Large datasets distributed separately
+/Global_data/
+/KEN_cities/Data/Access/Roads/KEN_road_network.gpkg

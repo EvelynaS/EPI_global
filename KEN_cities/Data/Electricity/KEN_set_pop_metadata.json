@@ -1,0 +1,68 @@
+{
+  "stac_version": "1.0.0",
+  "stac_extensions": [],
+  "type": "Feature",
+  "id": "KEN_set_pop",
+  "bbox": [
+    33.9128,
+    -4.9177,
+    41.8867,
+    4.9217
+  ],
+  "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+      [
+        [
+          33.9128,
+          -4.9177
+        ],
+        [
+          41.8867,
+          -4.9177
+        ],
+        [
+          41.8867,
+          4.9217
+        ],
+        [
+          33.9128,
+          4.9217
+        ],
+        [
+          33.9128,
+          -4.9177
+        ]
+      ]
+    ]
+  },
+  "properties": {
+    "title": "Settlement population for KEN",
+    "description": "Interpolated population of settlements for Kenya from Meta's High Resolution Settlement Layer",
+    "datetime": {}
+  },
+  "links": [
+    {
+      "rel": "root",
+      "href": "./././catalog.json",
+      "type": "application/json",
+      "title": "HREA Catalog"
+    },
+    {
+      "rel": "parent",
+      "href": "./catalog.json",
+      "type": "application/json",
+      "title": "KEN-KEN Catalog"
+    }
+  ],
+  "assets": {
+    "population": {
+      "href": "https://globalnightlight.s3.amazonaws.com/HREAv1.1_COGs/KEN/KEN/KEN_set_pop.tif",
+      "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+      "title": "Settlement population for KEN",
+      "roles": [
+        "data"
+      ]
+    }
+  }
+}

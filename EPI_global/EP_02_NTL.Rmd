@@ -1,0 +1,131 @@
+---
+title: "NTL"
+author: "Evelyn Sanchez with inputs from Putu Sanjiwacika Wibisana "
+date: "2026-11-12"
+output: html_document
+---
+```{r}
+# ============================================================
+# NTL extraction — sum and mean radiance per urban centre
+# Source: EOG VNL V2.2 annual composite (average_masked band)
+# Units:  nW/cm²/sr
+# ============================================================
+
+```
+
+```{r}
+#create folders
+dir.create(file.path(dir_data, "NTL"), showWarnings = FALSE)
+dir_ntl<-file.path(dir_data, "NTL/")
+
+#Manually downloaded tif, download requires login 
+#Data download on Nov13, 2026 V2.2 VIIRS
+#https://eogdata.mines.edu/products/vnl/
+#NL_npp_2025_global_vcmslcfg_v2_c202604011200.average_masked.dat.tif.gz Last modified: 2026-04-08 16:54	325M
+
+ntl <- rast(paste0(dir_global, "NTL/VNL_npp_2025_global_vcmslcfg_v2_c202604011200.average_masked.dat.tif"))
+
+#  Reproject cities to match raster
+uc_country <- sf::st_transform(uc_country, crs = terra::crs(ntl))
+country_shp <- terra::project(country_shp, terra::crs(ntl)) #to get the country cropped
+
+#Reduce the raster to the rectangle enclosing the cities
+ntl_work <- terra::crop(ntl, terra::vect(uc_country),   snap = "out" )
+ntl_country<- terra::crop(ntl, country_shp) #crop country in case we use it for maps
+
+#prepare extraction
+lit_threshold <- 0  # A cell is considered lit when radiance > this value
+
+##Valued created by function
+# Using exact extract so boundary cells contribute only their covered area to the mean, integrated radiance, and lit area
+#ntl_mean	Mean radiance weighted by valid covered area
+#ntl_sum	Radiance × covered area, summed; units are radiance × km²
+#ntl_max	Highest valid cell radiance intersecting the city
+#ntl_n_lit	Number of positive-radiance cells intersecting the city
+#ntl_lit_area_km2	Lit area inside the city, accounting for partial cells
+#ntl_valid_area_km2	Area inside the city with valid raster observations
+
+#function for extraction
+summarise_ntl <- function(
+    values,
+    coverage_fraction,
+    weights,
+    lit_threshold = 0
+) {
+
+  # Retain valid observations with positive covered area
+  valid <- is.finite(values) &
+    is.finite(weights) &
+    weights > 0 &
+    coverage_fraction > 0
+
+  # No observations: keep the indicators missing
+  if (!any(valid)) {
+    return(data.frame(
+      ntl_mean = NA_real_,
+      ntl_sum = NA_real_,
+      ntl_max = NA_real_,
+      ntl_n_lit = NA_integer_,
+      ntl_lit_area_km2 = NA_real_,
+      ntl_valid_area_km2 = 0
+    ))
+  }
+
+  radiance <- values[valid]
+
+  # Ground area of each cell lying inside this city
+  covered_area_km2 <- (
+    weights[valid] * coverage_fraction[valid]
+  ) / 1e6
+
+  lit <- radiance > lit_threshold
+
+  data.frame(
+    ntl_mean = sum(radiance * covered_area_km2) / 
+      sum(covered_area_km2),
+
+    ntl_sum = sum(radiance * covered_area_km2),
+
+    ntl_max = max(radiance),
+
+    ntl_n_lit = sum(lit),
+
+    ntl_lit_area_km2 = sum(covered_area_km2[lit]),
+
+    ntl_valid_area_km2 = sum(covered_area_km2)
+  )
+}
+
+ntl_stats <- exactextractr::exact_extract(
+  ntl_work,
+  uc_country,
+  fun = summarise_ntl,
+  weights = "area",
+  lit_threshold = lit_threshold,
+  force_df = TRUE
+)
+
+uc_country <- cbind(uc_country, ntl_stats)
+
+# Save a SpatRaster object as a GeoTIFF
+writeRaster(ntl_work, paste0(dir_ntl, "_", country, "_cities_", "VIIRS_NTL_2.2.tif"), overwrite = TRUE)
+writeRaster(ntl_country, paste0(dir_ntl, "_", country, "_country_", "VIIRS_NTL_2.2.tif"), overwrite = TRUE)
+
+
+message("Cities with average radiance to 0: ", sum(uc_country$ntl_mean==0, na.rm=TRUE))
+message("Cities with non valid raster observations: ", sum(uc_country$ntl_valid_area_km2==0, na.rm=TRUE))
+
+
+#Save
+uc_ntl <- uc_country%>%select(ID_UC_G0, GC_UCN_MAI, ntl_mean, ntl_sum,   ntl_max, ntl_n_lit, ntl_lit_area_km2, ntl_valid_area_km2)%>%
+  st_drop_geometry()
+
+write.csv(uc_ntl, paste0(dir_index, country,"_", "uc_ntl.csv"), row.names = FALSE)
+message("NTL data processed and saved in CSV file : ", dir_index)
+
+rm(uc_ntl, ntl_stats, ntl_country, ntl_work, ntl, lightscore)
+gc()
+```
+
+
+

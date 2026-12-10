@@ -1,0 +1,2 @@
+"dataset","version","country","cog_id","product","data_year","source_page","metadata_url","download_url","filename","downloaded_utc","file_size_bytes","md5"
+"HREA","1.1","KEN","KEN","set_pop",NA,"https://hrea.isr.umich.edu/data.html","https://globalnightlight.s3.amazonaws.com/HREAv1.1_COGs/KEN/KEN/KEN_set_pop.json","https://globalnightlight.s3.amazonaws.com/HREAv1.1_COGs/KEN/KEN/KEN_set_pop.tif","KEN_set_pop.tif","2026-12-08T18:16:52Z",54991321,"7bd3c848f15e2d17834db77ea21917b2"

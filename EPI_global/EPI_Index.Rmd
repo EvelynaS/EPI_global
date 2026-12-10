@@ -1,0 +1,436 @@
+---
+title: "EPI_Index_PCA"
+author: "Evelyn Sanchez"
+date: "2026-11-18"
+output: html_document
+---
+
+
+```{r}
+
+# --- Component labels ---------------------------------------------------------
+comp_labels <- c(
+  z_EP = "Economic Potential",
+  z_LI = "Local Infrastructure",
+  z_AG = "Agglomeration"
+# z_VL = "Vulnerability"
+)
+```
+
+```{r}
+
+# --- Corridors id ------------------------------------------------------------
+corridor_ids <-cities_corridor$ID_UC_G 
+
+# --- Load Index data ------------------------------------------------------------
+
+##1 way: uc_contry already retains all the indicators data
+
+
+df_epi <- uc_country %>%
+  #st_drop_geometry()%>%
+  mutate(corridor = case_when(ID_UC_G0 %in% corridor_ids ~ "Corridor", TRUE ~ "Other Cities"))
+##2 way: collect all the data from the dir_index folder and merge (not needed at this point, )
+
+#uc_data<-read.csv(paste0(dir_index, "KEN_uc_data.csv"))%>%
+#  select(-c(GC_UCN_MAI, GC_CNT_GAD, GC_DEV_WIG,GC_DEV_USR, GC_POP_TOT ))
+#uc_country<-left_join(uc_country, uc_data, by="ID_UC_G0")
+#gdp<-read.csv(paste0(dir_index, "KEN_uc_data.csv"))
+
+#Filter country data in case only a set of countries are of interest
+df_epi<-df_epi%>%filter(corridor=="Corridor")
+
+# --- Variable type ---------------------------------------------------------
+
+#all index variables
+vars<-colnames(df_epi)
+rm<-c("ID_UC_G0", "GC_UCN_MAI", "GC_CNT_GAD", "GC_DEV_WIG",  "GC_DEV_USR", "GC_POP_TOT","urban_25",           "area_m2",  "area_km2", "pop_15_64", "wp_pop",  "ghsl_pop", "corridor", "geometry")
+vars <- setdiff(vars, rm)
+
+#Variable for which higher value means worst performance
+inv_vars<-c("corr_dist_km", "dist_airport", "dist_port", "dist_rail", "health_moto", "health_walk")
+
+```
+
+```{r}
+# EPI Functions ---------------------------------------------------------
+
+winsorize <- function(x, lower = 0.01, upper = 0.99, na.rm = TRUE) {
+  qs <- quantile(x, probs = c(lower, upper), na.rm = na.rm)
+  x[x < qs[1]] <- qs[1]
+  x[x > qs[2]] <- qs[2]
+  return(x)
+}
+
+z_fun <- function(x) {
+  x <- as.numeric(x)
+  x <- winsorize(x)
+  (x - mean(x, na.rm = TRUE)) / sd(x, na.rm = TRUE)
+}
+
+#get z-scores of all
+df_epi <- df_epi %>%
+  mutate(across(all_of(vars),
+      ~ if (cur_column() %in% inv_vars) -z_fun(.) else z_fun(.), .names = "{.col}_z"))
+```
+
+
+```{r}
+# --- Component labels ---------------------------------------------------------
+comp_labels <- c(
+  EP = "Economic Potential",
+  LI = "Local Infrastructure",
+  AG = "Agglomeration"
+# z_VL = "Vulnerability"
+)
+
+# --- Variables labels ---------------------------------------------------------
+# Named all labels, even if not included in the final selection
+
+var_labels <- c(
+  # --- Economic Potential/Natural Endowment ---
+  agri_poten_z  = "Crop Yield Potential",
+  ntl_mean_z ="Nightlighs",
+  
+  # --- Local Infrastructure ---
+  impr_pipwat_pct_z= "Water Access (Pipped)",
+  impr_wat_pct_z= "Water Access (Improved)", # All improved:  ground + pipped + other(tank etc)
+  san_swr_pct_z = "Sanitation Access (Swerage)",
+  impr_san_pct_z = "Sanitation Access (Improved)", # All improved:swerage+ other improved
+  elect_pw_z= "Electricity Access",
+  road_den_z =  "Road Density",
+  corr_dist_km_z       = "Proximity to corridor",
+  health_moto_z= "Health Access (motorized)",
+  health_walk_z= "Health Access (walk)",
+  dist_port_z= "Distance to Seaports",
+  dist_airport_z= "Distance to Airport",
+  dist_rail_z= "Distance to Rail",
+
+  # --- Agglomeration ---
+  urban_pct_z = "Builtup Density",
+  lfp_sh_z   = "Share of Working age population",
+  mai_total_1h_z       = "Market Access (Nat + Int)", # for international, 60km (one hour) penalty is applied
+  mai_total_0h_z       = "Market Access (Nat + Int)", #No penalty applied
+  ghsl_popden_z = "Population Density"
+)
+var_label(df_epi) <- as.list(var_labels)
+
+# ============================================================
+# Select variables for EPI analysis
+# ============================================================
+
+#Economic Potential (Default)
+EP<-c("ntl_mean_z",
+      "agri_poten_z"
+      )
+
+#Local Infraestructure (Default)
+LI=c("impr_pipwat_pct_z", 
+     "san_swr_pct_z", 
+     "health_moto_z",
+     "road_den_z",
+     "corr_dist_km_z",
+     #"elect_pw_z",
+     "dist_port_z",
+     "dist_airport_z"#,
+     #"dist_rail_z"
+     )        
+
+AG<-c("ghsl_popden_z",
+      "lfp_sh_z",
+      "urban_pct_z",
+      "mai_total_1h_z"
+      )
+```
+
+
+```{r}
+# --- Add cities population  ---
+df_epi <- df_epi %>%
+  mutate(
+    city_size = case_when(
+      ghsl_pop < 100000  ~ "Small\n(50-100k)",
+      ghsl_pop >= 100000 & ghsl_pop <250000 ~ "Medium(>100k-250k)",
+      ghsl_pop <= 2500000 & ghsl_pop <1000000 ~ "Large (>250k-1M)",
+      TRUE                  ~ "Very Large\n(>1M)"))
+
+```
+
+
+#PCA ANALYSIS
+
+```{r}
+# ============================================================
+#  PCA ANALYSIS
+# ============================================================
+#
+dir.create(file.path(dir_index, "PCA"), showWarnings = FALSE)
+dir_pca<-file.path(dir_index, "PCA/")
+```
+
+```{r}
+# --- PCA function  ---------------------------------------------------------
+#Total variation explained by each component, including the cumulative percentage.
+#Each indicator’s variation represented by PC1, PC2, PC3 and combined.
+
+#Produces a correlation chart and a summary table that indicates, redundant/non contributing indicators,
+#Considering:
+      #Components that retain: 70% of the variation
+      #Correlation between indicators: indicators with > 85% correlations are flagged
+      #Cumulative indicator’s representation for relevant components: indicators with <50% representation are flagged
+
+
+run_dimension_pca <- function(data, variables) {
+
+  x <- data[, variables, drop = FALSE]
+
+  if (!all(vapply(x, is.numeric, logical(1)))) {
+    stop("All selected PCA indicators must be numeric.")
+  }
+  # Use cities with complete data for this dimension
+  keep <- complete.cases(x)
+  x <- x[keep, , drop = FALSE]
+  
+  message(
+    "Cities included: ", nrow(x),
+    " | Excluded for missing values: ", sum(!keep)
+  )
+  if (!all(is.finite(as.matrix(x)))) {
+    stop("Check for constant indicators or invalid values after standardization.")
+  }
+  
+  constant <- vapply(x, sd, numeric(1)) == 0
+  
+  if (any(constant)) {
+    stop(
+      "No variation in: ",
+      paste(names(x)[constant], collapse = ", ")
+    )
+  }
+  
+  list(
+    model = prcomp(x, center = TRUE, scale. = TRUE),
+    data=x,
+    rows_used = which(keep)
+  )
+}
+
+summarize_pca <- function(
+    pca_result,
+    variance_target_pct = 70,
+    correlation_cutoff = 0.85,
+    representation_cutoff_pct = 50
+) {
+
+  stopifnot(
+    variance_target_pct > 0, variance_target_pct <= 100,
+    correlation_cutoff > 0, correlation_cutoff <= 1,
+    representation_cutoff_pct >= 0,
+    representation_cutoff_pct <= 100
+  )
+
+  model <- pca_result$model
+  indicators <- rownames(model$rotation)
+
+  # Explained variation and number of components to retain
+  variance_pct <- 100 * model$sdev^2 / sum(model$sdev^2)
+  cumulative_pct <- cumsum(variance_pct)
+
+  k <- which(cumulative_pct >= variance_target_pct - 1e-8)[1]
+  retained <- seq_len(k)
+
+  variance_explained <- data.frame(
+    component = colnames(model$rotation),
+    explained_pct = variance_pct,
+    cumulative_pct = cumulative_pct,
+    retained = as.integer(seq_along(variance_pct) <= k)
+  )
+
+  # Indicator correlations with components
+  correlations <- sweep(model$rotation, 2, model$sdev, `*`)
+
+  representation <- data.frame(indicator = indicators)
+  indicator_details <- data.frame(indicator = indicators)
+
+  for (j in seq_len(ncol(correlations))) {
+
+    pc <- colnames(correlations)[j]
+
+    representation[[paste0("represented_", pc, "_pct")]] <-
+      100 * correlations[, j]^2
+
+    representation[[paste0("cumulative_through_", pc, "_pct")]] <-
+      100 * rowSums(correlations[, seq_len(j), drop = FALSE]^2)
+
+    indicator_details[[paste0("correlation_", pc)]] <-
+      correlations[, j]
+
+    indicator_details[[paste0("contribution_", pc, "_pct")]] <-
+      100 * model$rotation[, j]^2
+  }
+
+  # Correlations between indicators, using the same cities as the PCA
+  pair_cor <- cor(pca_result$data)
+
+  high_cor <- abs(pair_cor) > correlation_cutoff
+  diag(high_cor) <- FALSE
+
+  correlated_with <- vapply(seq_along(indicators), function(i) {
+    paste(indicators[high_cor[i, ]], collapse = ", ")
+  }, character(1))
+
+  # Representation across the automatically retained components
+  represented_pct <- 100 * rowSums(
+    correlations[, retained, drop = FALSE]^2)
+
+  low_representation <- represented_pct < representation_cutoff_pct
+  high_correlation <- rowSums(high_cor) > 0
+
+  indicator_flags <- data.frame(
+    indicator = indicators,
+    retained_components = k,
+    retained_variance_pct = cumulative_pct[k],
+    represented_retained_pct = represented_pct,
+    low_representation_flag = as.integer(low_representation),
+    high_correlation_flag = as.integer(high_correlation),
+    correlated_with = correlated_with
+    #review_flag = as.integer(low_representation | high_correlation)
+  )
+  
+  
+  # Save the thresholds alongside the results
+  settings <- data.frame(
+    variance_target_pct = variance_target_pct,
+    correlation_cutoff = correlation_cutoff,
+    representation_cutoff_pct = representation_cutoff_pct,
+    cities_used = nrow(pca_result$data)
+  )
+
+  list(
+    settings = settings,
+    variance_explained = variance_explained,
+    representation = representation,
+    indicator_details = indicator_details,
+    indicator_flags = indicator_flags
+  )
+}
+
+ #Correlation graph
+corr_vars<-function(data, variable, index_name) {
+jpeg(filename = file.path(dir_pca, paste0(index_name, "_correlation.jpeg")), width = 1000, height = 1000, quality = 95)
+correlation_vars <- data %>% select(all_of(variable))
+
+corr_matrix <- cor(correlation_vars, use = "complete.obs")
+corrplot(corr_matrix, method = "color", type = "upper",tl.cex = 2, number.cex = 2, 
+         addCoef.col = "black", tl.col = "black", tl.srt = 35)
+dev.off()
+}
+
+pca_run_all <- function(
+    data, variable, index_name,
+    variance_target_pct = 70,
+    correlation_cutoff = 0.85,
+    representation_cutoff_pct = 40) {
+
+  pca_dim <- run_dimension_pca(data, variable)
+
+  pca_summary <- summarize_pca(
+    pca_result = pca_dim,
+    variance_target_pct = variance_target_pct,
+    correlation_cutoff = correlation_cutoff,
+    representation_cutoff_pct = representation_cutoff_pct )
+
+message("PCA analysis results save on: ", dir_pca)
+  print(pca_summary$indicator_flags)
+
+  writexl::write_xlsx(
+    pca_summary,
+    path = file.path(dir_pca, paste0(index_name, "_summary.xlsx")))
+
+  corr_vars(pca_dim$data, variable, index_name)
+
+  #invisible(pca_summary)
+}
+```
+
+
+```{r}
+#Test different 
+
+#drop geometries for PCA
+df_epi_ng<-df_epi%>%
+  st_drop_geometry()
+
+pca_run_all(df_epi_ng, EP, "EP")
+pca_run_all(df_epi_ng, LI, "LI")
+pca_run_all(df_epi_ng, AG, "AG")
+
+
+#representation tells you how well the components capture an indicator; contribution tells you how much that indicator contributes to a particular component. Contributions sum to 100% down each component’s column; representation percentages do n
+```
+
+```{r}
+
+# ============================================================
+# Create index based on selected variables
+# ============================================================
+df_epi<-df_epi%>%mutate(
+  AG_D=rowMeans(pick(all_of(AG)),  na.rm = TRUE),
+  EP_D=rowMeans(pick(all_of(EP)),  na.rm = TRUE),
+  LI_D=rowMeans(pick(all_of(LI)),  na.rm = TRUE)
+  )%>%
+   mutate(Indx=rowMeans(across(c(AG_D, EP_D, LI_D)),  na.rm = TRUE))
+
+df_epi <- df_epi %>%
+  mutate(
+    across(
+      c(AG_D, EP_D, LI_D, Indx),
+     ~ round(50 + (50 * .x / max(abs(.x), na.rm = TRUE)), 2),
+      .names = "{.col}_res"))
+
+
+df_epi <- df_epi %>%
+  mutate(
+    across(
+      c(AG_D, EP_D, LI_D, Indx),
+      ~ rank(-.x, na.last = "keep"),
+      .names = "{.col}_rank"))
+
+agg_index <-df_epi%>%
+  st_drop_geometry()%>%
+  select(GC_UCN_MAI, ghsl_pop, city_size,  AG_D_res, EP_D_res, LI_D_res, Indx_res)
+
+# --- Create correlation graph of indexes----------------------------------------------------
+#Correlation graph
+
+jpeg(filename = file.path(dir_index, "Index_correlation.jpeg"), width = 1000, height = 1000, quality = 95)
+correlation_vars <- agg_index %>% select(where(is.numeric))
+
+corr_matrix <- cor(correlation_vars, use = "complete.obs")
+corrplot(corr_matrix, method = "color", type = "upper",tl.cex = 2, number.cex = 2, 
+         addCoef.col = "black", tl.col = "black", tl.srt = 35)
+dev.off()
+```
+```{r}
+
+# --- Save results----------------------------------------------------
+#Save index with spatial attributed
+#st_write(df_epi, paste0(dir_index, country, "_", "epi_index_complete.gpkg"),  delete_layer = TRUE)
+
+#Save CSV all indexes
+df_epi_save <- df_epi%>%
+  st_drop_geometry()
+write.csv(df_epi_save, paste0(dir_index, country,"_", "epi_index_complete.csv"), row.names = FALSE)
+
+#Save CSV reduced indexes
+agg_index <-df_epi%>%
+  st_drop_geometry()%>%
+  select(GC_UCN_MAI, ghsl_pop, city_size,  AG_D_res, AG_D_rank, EP_D_res, EP_D_rank, LI_D_res, LI_D_rank, Indx_res, Indx_rank)
+write.csv(agg_index, paste0(dir_index, country,"_", "epi_index_reduced.csv"), row.names = FALSE)
+```
+
+
+  
+
+
+

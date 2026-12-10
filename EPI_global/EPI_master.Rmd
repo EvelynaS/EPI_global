@@ -1,0 +1,389 @@
+---
+title: "01_Master_EPI"
+author: "Evelyn Sanchez"
+date: "2026-11-09"
+output: html_document
+---
+
+##Install packages required
+```{r}
+# ============================================================
+#  Load required packages for complete analysis
+# ============================================================
+rm(list = ls())
+gc()
+
+packages =c(
+  "dplyr",
+"countrycode",
+  "scales",
+  "magrittr",
+  "ggplot2",
+  "stringr",
+  "tidyr", 
+  "ggrepel",
+  "readxl",
+  "sf",
+  "terra",
+  "exactextractr",
+  "haven",
+"jsonlite", 
+"osmextract", 
+"geosphere",
+"fmsb",       # radar chart
+"patchwork",  # combining plots
+"tidytext",   # reorder_within / scale_x_reordered
+"labelled",
+"corrplot", 
+"rmarkdown",
+"here"
+)
+
+ipak <- function(pkg){
+  new.pkg <- pkg[!(pkg %in% installed.packages()[, "Package"])]
+  if (length(new.pkg)) 
+    install.packages(new.pkg, dependencies = TRUE)
+  sapply(pkg, require, character.only = TRUE)
+}
+
+# usage
+ipak(packages)
+rm(ipak)
+rm(packages)
+```
+
+
+#Path Folders 
+```{r}
+
+# ============================================================
+#  Create folder paths
+# ============================================================
+
+# Identify the folder containing the master and all analysis code
+here::i_am("EPI_master.Rmd")
+code_root <- here::here()
+
+# The folder containing code, Global_data, and country outputs
+dir_root <- dirname(code_root)
+
+# Read the user's analysis settings
+source(file.path(code_root, "inputs", "config.R"))
+
+# Derive identifiers from those settings
+country <- countrycode::countrycode(
+  type_country, "country.name", "iso3c")
+
+border_countries_iso <- countrycode::countrycode(
+  border_countries, "country.name", "iso3c")
+
+proj_name <- paste0(country, "_", level_analysis)
+
+
+# Shared data for all the countries
+dir_global<- file.path(dir_root, "Global_data/") #Folder within the root folder Global downloadable data with non possible direct download
+
+#Create project folder
+dir.create(file.path(dir_root, proj_name))
+country_dir<-file.path(dir_root, proj_name)
+
+
+#create main folder for project
+
+dir_shp<-file.path(country_dir, "Boundaries/") #country and city level
+dir_data<-file.path(country_dir, "Data") #all country data, a folder will be created for each indicator for intermediate files
+dir_index<-file.path(country_dir, "Index/")  #Input data for var and #Output for index results
+
+file.copy(
+  file.path(code_root, "inputs", "config.R"),
+  file.path(dir_index, "config_used.R"),
+  overwrite = TRUE
+)
+
+
+dir_maps<-file.path(country_dir, "Mapping/")   #all graphs and mapping 
+
+# Create folders 
+for (folder in c(dir_shp, dir_data, dir_index, dir_maps)) {
+  dir.create(folder, showWarnings = FALSE)
+}
+
+```
+
+##Get geographies (cities, country,  neighbors, corridor layer)
+
+```{r}
+# ============================================================
+## Get geographies (cities, country,  neighboors, corridor layer)
+##  Corridor layer require manual setting
+##   ADD THE CORRIDOR LAYER IN THE BOUNDARIES FOLDER BEFORE RUNNING THIS CODE 
+# ============================================================
+
+# ---------Get GHSL Urban Centers (already load into Global data folder)------------------
+#
+#read full shapefile with GSHL database
+ghsl_global <- st_read(dsn = dir_global, layer = "GSH_UCDB_GLOBE_GHSL", quiet=TRUE)
+ghsl_global <- sf::st_make_valid(ghsl_global)
+
+# ---------Get neighbors urban centers boundaries and centroids------------------
+#filter city geography by country
+#cities/regions boundaries
+ghsl_global<-ghsl_global%>% select(ID_UC_G0, GC_UCN_MAI, GC_CNT_GAD, GC_DEV_WIG, GC_DEV_USR, GC_POP_TOT)
+uc_country<-ghsl_global%>%filter(GC_CNT_GAD==type_country)
+st_write(uc_country, file.path(dir_shp, paste0(country, "_urban_centers.shp")), delete_layer = TRUE)
+
+# ---------Get GHSL Urban Centers Centroids------------------
+ghsl_cent <- st_read(dsn = dir_global, layer = "GHS_UCDB_R2024_UC_Centroids", quiet=TRUE)
+ghsl_cent <- sf::st_make_valid(ghsl_cent)
+
+#merge centroids coordinates with data
+ghsl_global_data <- st_drop_geometry(ghsl_global)
+ghsl_cent<-left_join(ghsl_cent,ghsl_global_data, by="ID_UC_G0")
+cent_country<-ghsl_cent%>%filter(GC_CNT_GAD==type_country)
+st_write(cent_country, file.path(dir_shp, paste0(country, "_", "centroids.shp")), delete_layer = TRUE)
+
+# ---------Get boundaries and centroids of neighbor countries of interest------
+#get boundaries and centroids of neighbor countries of interest
+uc_neigh<-ghsl_global%>%filter(GC_CNT_GAD %in% border_countries)
+st_write(uc_neigh, file.path(dir_shp, paste0(country, "_", "neigh_urban_centers.shp")), delete_layer = TRUE)
+
+cent_neigh<-ghsl_cent%>%filter(GC_CNT_GAD %in% border_countries)
+st_write(cent_neigh, file.path(dir_shp, paste0(country, "_", "neigh_centroids.shp")), delete_layer = TRUE)
+
+# --------Confirm and input data for a road corridor analysis------
+#Confirm data for a road corridor analysis
+if (road_corridor==1){
+  corridor<- paste0(dir_shp, "KEN_NC_corridor_updated.shp") #add corridor shapefile in dir_boundaries and change the name of the file
+}
+
+#Get city corridor from buffer
+#if (city_corridor==1){
+#border_corridor <- st_read(dsn = dir_shp, layer = "Corridor_35km_buffer", quiet=TRUE)
+#border_corridor <- sf::st_make_valid(border_corridor)
+#}
+#if (st_crs(uc_country) != st_crs(border_corridor)) {
+#  border_corridor <- st_transform(border_corridor, st_crs(uc_country))}
+##cities_corridor <- st_filter(uc_country, border_corridor)
+#st_write(cities_corridor, file.path(dir_shp, paste0(country, "_", "cities_corridor.shp")), delete_layer = TRUE)
+#cities_corridor<-st_read(dsn = dir_shp, layer = paste0(country, "_cities_corridor"), quiet=TRUE)
+
+if (city_corridor == 1) {
+  cities_corridor <- sf::st_read(
+    file.path(dir_shp, city_corridor_file),
+    quiet = TRUE
+  )
+}
+
+# ---------Get get national boundaries (for mapping) for the country and neighbors ------------------
+# Use anonymous access for this public bucket
+Sys.setenv(GS_NO_SIGN_REQUEST = "YES")
+
+# Shared cloud location
+cloud_folder <- "/vsigs/city-scan-global-public/wb_countries"
+
+# Read the shapefile and its companion files
+countries <- terra::vect(paste0(cloud_folder, "/WB_countries_Admin0_10m.shp"))
+
+# Extract the attribute table
+attributes <- as.data.frame(countries)
+
+# Keep only the country countries and geometries
+country_shp<- countries[attributes[["ISO_A3_EH"]] %in% country,]
+terra::writeVector(country_shp, paste0(dir_shp, country, "_", "country_borders.shp"), filetype = "ESRI Shapefile", overwrite = TRUE)
+
+# Keep neighbor countries and their geometries
+neigh_shp<- countries[attributes[["ISO_A3_EH"]] %in% border_countries_iso,]
+terra::writeVector(neigh_shp, paste0(dir_shp, country, "_", "neigh_borders.shp"), filetype = "ESRI Shapefile", overwrite = TRUE)
+
+rm(ghsl_global, ghsl_global_data, ghsl_cent, attributes)
+```
+
+#Additional set ups
+```{r}
+#General
+options(scipen = 999) # reduce decimals
+distance_crs <- 4326 # for distance measure, no need to be adjusted per country
+reference_speed_kmh <- 60 #initial speed limit
+
+# Explicitly use spherical calculations for longitude/latitude data
+#calculates distances along a spherical Earth and returns them in metres (no need to convert)
+sf::sf_use_s2(TRUE)
+```
+
+#Run codes to produce indicators for Index
+```{r}
+# ============================================================
+#  Agglomeration Indicators
+# ============================================================
+
+# ---------Population related estimates------------------------
+#  Calculate 3 indicators:
+#  1. Population Density (GHSL based but possible to adjust for WorldPop)
+#  2. Built-up density (GHSL 2025)
+#  3. Share of working Age population based on WorldPop age groups
+
+rmarkdown::render(
+  input = file.path(code_root, "A_01_Population_GHSL_WorldPop.Rmd"),
+  knit_root_dir = code_root,
+  output_dir = file.path(country_dir, "Reports"),
+  envir = environment()
+)
+
+#--------- Market Access estimates ----------------------------
+
+rmarkdown::render(
+  input = file.path(code_root, "A_02_Market_Access.Rmd"),
+  knit_root_dir = code_root,
+  output_dir = file.path(country_dir, "Reports"),
+  envir = environment()
+)
+
+# ============================================================
+#  Infrastructure Indicators
+# ============================================================
+
+#--------- Water & Sanitation  ----------------------------
+rmarkdown::render(
+  input = file.path(code_root, "I_01_Water_Santation.Rmd"),
+  knit_root_dir = code_root,
+  output_dir = file.path(country_dir, "Reports"),
+  envir = environment()
+)
+
+#--------- Health Access  ----------------------------
+rmarkdown::render(
+  input = file.path(code_root, "I_02_Health_Access.Rmd"),
+  knit_root_dir = code_root,
+  output_dir = file.path(country_dir, "Reports"),
+  envir = environment()
+)
+
+#--------- Road Density  ----------------------------
+#if road_corridor=1, it will also calculate the distance from an city centroid to the road corridor
+rmarkdown::render(
+  input = file.path(code_root, "I_03_Road_Density.Rmd"),
+  knit_root_dir = code_root,
+  output_dir = file.path(country_dir, "Reports"),
+  envir = environment()
+)
+
+#--------- Sea Port Access  ----------------------------
+rmarkdown::render(
+  input = file.path(code_root, "I_04_SeaPort_Access.Rmd"),
+  knit_root_dir = code_root,
+  output_dir = file.path(country_dir, "Reports"),
+  envir = environment()
+)
+
+#--------- Airport_Access  ----------------------------
+rmarkdown::render(
+  input = file.path(code_root, "I_05_Airport_Access.Rmd"),
+  knit_root_dir = code_root,
+  output_dir = file.path(country_dir, "Reports"),
+  envir = environment()
+)
+
+#--------- Railway _Access  ----------------------------
+rmarkdown::render(
+  input = file.path(code_root, "I_06_Rail_Access.Rmd"),
+  knit_root_dir = code_root,
+  output_dir = file.path(country_dir, "Reports"),
+  envir = environment()
+)
+
+#--------- Electricity Access  ----------------------------
+rmarkdown::render(
+  input = file.path(code_root, "I_07_Electricity.Rmd"),
+  knit_root_dir = code_root,
+  output_dir = file.path(country_dir, "Reports"),
+  envir = environment()
+)
+
+# ============================================================
+#  Economic potential index
+# ============================================================
+
+
+#--------- Agricultual potential  ----------------------------
+rmarkdown::render(
+  input = file.path(code_root, "EP_02_NTL.Rmd"),
+  knit_root_dir = code_root,
+  output_dir = file.path(country_dir, "Reports"),
+  envir = environment()
+)
+
+
+#--------- Nightlights   ----------------------------
+rmarkdown::render(
+  input = file.path(code_root, "EP_01_Agri_Potential.Rmd"),
+  knit_root_dir = code_root,
+  output_dir = file.path(country_dir, "Reports"),
+  envir = environment()
+)
+
+rmarkdown::render(
+  input = file.path(code_root, "EP_02_NTL.Rmd"),
+  knit_root_dir = code_root,
+  output_dir = file.path(country_dir, "Reports"),
+  envir = environment()
+)
+
+# ============================================================
+#  Comparison between Economic Potential and Economic Performance
+# ============================================================
+
+render("Economic_Performance.Rmd")
+```
+
+```{r}
+# 
+# ============================================================
+# Index/ Perfomance and Figures
+# ============================================================
+#### Pending: create a menu in the main folder to select variables
+
+
+#--------- Index and PCN   ----------------------------
+rmarkdown::render(
+  input = file.path(code_root, "EPI_Index.Rmd"),
+  knit_root_dir = code_root,
+  output_dir = file.path(country_dir, "Reports"),
+  envir = environment()
+)
+
+#---------Performance------------------ 
+# GDP and an optional applied for KEN only, using county data
+
+rmarkdown::render(
+    input = file.path(code_root, "Economic_Performance.Rmd"),
+  knit_root_dir = code_root,
+  output_dir = file.path(country_dir, "Reports"),
+  envir = environment()
+)
+
+
+#---------Figures------------------ 
+
+rmarkdown::render(
+    input = file.path(code_root, "EPI_Graphs.Rmd"),
+  knit_root_dir = code_root,
+  output_dir = file.path(country_dir, "Reports"),
+  envir = environment()
+)
+
+```
+```{r}
+
+
+#---------Save results------------------ 
+saveRDS(
+  uc_country,
+  file.path(dir_index, paste0(country, "_city_indicators.rds"))
+)
+
+saveRDS(
+  df_epi,
+  file.path(dir_index, paste0(country, "_epi_indicators.rds"))
+)
+
+```

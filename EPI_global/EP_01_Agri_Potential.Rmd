@@ -1,0 +1,319 @@
+---
+title: "6.Agri_Potential"
+author: "Evelyn Sanchez with inputs from Putu Sanjiwacika Wibisana"
+date: "2026-11-16"
+output: html_document
+---
+
+```{r}
+# ============================================================
+# Agro-climatic potential yield (rain-fed) within 10km of urban centre.
+#  Data
+#  FAO Google Claud Console: fao-gismgr-gaez-v5-data
+# ============================================================
+
+# Selection: all crops matching these settings
+gaez_version <- "GAEZ-V5"
+variable     <- "RES02-YLD"    # Agro-climatic potential yield
+period       <- "HP0120"       # Historical climate: 2001–2020
+climate      <- "AGERA5"       # Climate dataset
+scenario     <- "HIST"         # Historical conditions
+management   <- "HRLM"         # High input, rainfed
+
+bucket <- "fao-gismgr-gaez-v5-data"
+
+dir_gaez <- file.path(
+  dir_global,
+  gaez_version)
+
+#--------- Download global data  ----------------------------
+
+#dir.create(dir_gaez, recursive = TRUE, showWarnings = FALSE)
+
+#Document all the crops for which information exist:
+#manifest_file <- file.path(dir_gaez, "manifest.csv")
+
+#downloaded_utc <- format(
+ #     Sys.time(),
+  #    tz = "UTC",
+   #   format = "%Y-%m-%dT%H:%M:%SZ"
+    #)
+
+#options(timeout = max(600, getOption("timeout")))
+```
+
+```{r}
+#if (file.exists(manifest_file)) {
+
+  # Reuse the original selection and download dates
+ # manifest <- read.csv(
+  #  manifest_file,
+   # colClasses = "character",
+    #stringsAsFactors = FALSE
+  #)
+
+#} else {
+
+ # prefix <- paste0(
+  #  "DATA/", gaez_version, "/MAPSET/", variable, "/",
+   # paste(gaez_version, variable, period, climate, scenario, sep = "."),
+    #"."
+  #)
+
+  #catalogue_url <- paste0(
+   # "https://storage.googleapis.com/storage/v1/b/",
+    #bucket, "/o?maxResults=1000&prefix=",
+    #URLencode(prefix, reserved = TRUE)
+  #)
+
+  # Read all catalogue pages, if there is more than one
+  #objects <- list()
+  #page_token <- NULL
+
+#  repeat {
+ #   page_url <- catalogue_url
+
+  #  if (!is.null(page_token)) {
+   #   page_url <- paste0(
+    #    page_url, "&pageToken=",
+     #   URLencode(page_token, reserved = TRUE)
+      #)
+    #}
+#
+ #   page <- jsonlite::fromJSON(page_url, simplifyVector = FALSE)
+  #  objects <- c(objects, page$items)
+
+   # page_token <- page$nextPageToken
+    #if (is.null(page_token)) break
+  #}
+
+  # Keep all crop TIFFs for the selected management option
+  #objects <- Filter(
+   # function(x) endsWith(x$name, paste0(".", management, ".tif")),
+    #objects
+  #)
+
+  #if (length(objects) == 0) {
+   # stop("No files found for these settings.")
+  #}
+
+  #listed_at <- downloaded_utc
+#
+ # manifest <- do.call(rbind, lapply(objects, function(x) {
+
+  #  filename <- basename(x$name)
+   # crop_code <- strsplit(filename, ".", fixed = TRUE)[[1]][6]
+
+    # Convert Google's Base64 checksum to standard hexadecimal MD5
+    #expected_md5 <- paste(
+     # sprintf("%02x", as.integer(jsonlite::base64_dec(x$md5Hash))),
+      #collapse = ""
+    #)
+
+    #data.frame(
+     # dataset = gaez_version,
+      #variable = variable,
+      #period = period,
+      #climate = climate,
+      #scenario = scenario,
+      #management = management,
+      #crop_code = crop_code,
+      #filename = filename,
+      #source_url = paste0(
+       # "https://storage.googleapis.com/", bucket, "/", x$name,
+        #"?generation=", x$generation
+      #),
+      #source_updated_utc = x$updated,
+      #size_bytes = as.numeric(x$size),
+      #expected_md5 = expected_md5,
+      #local_md5 = NA_character_,
+      #catalogued_at_utc = listed_at,
+      #downloaded_at_utc = NA_character_,
+      #stringsAsFactors = FALSE
+    #)
+#  }))
+
+ # manifest <- manifest[order(manifest$crop_code), ]
+
+  #write.csv(manifest, manifest_file, row.names = FALSE)
+#}
+
+#message(
+ # nrow(manifest), " rasters selected; approximately ",
+  #round(sum(as.numeric(manifest$size_bytes)) / 1e6), " MB."
+#)
+
+```
+```{r}
+# ============================================================
+#  Prepare data for country/city analysis
+# ============================================================
+
+buffer_m <- 10000 # 10km defult
+
+source_manifest <- read.csv(
+  file.path(dir_gaez, "manifest.csv"),
+  stringsAsFactors = FALSE
+)
+
+sf_use_s2(TRUE)
+
+cities <- sf::st_transform(uc_country,crs = distance_crs)%>%
+   st_make_valid()
+
+#create city buffers
+cities_bf <- st_buffer(cities, dist = buffer_m, max_cells = 10000)
+
+#Folders for results
+dir_agri <- file.path(dir_data, "Agri_Potential/")
+dir.create(dir_agri, recursive = TRUE, showWarnings = FALSE)
+subset_dir <- file.path(dir_agri, "Agri_raster_buffer")
+dir.create(subset_dir, recursive = TRUE, showWarnings = FALSE)
+
+```
+
+```{r}
+source_manifest$subset_file <- file.path(
+  subset_dir,
+  source_manifest$filename
+)
+
+source_manifest$buffer_m <- buffer_m
+source_manifest$subset_created_at_utc <- NA_character_
+
+for (i in seq_len(nrow(source_manifest))) {
+
+  message(
+    "[", i, "/", nrow(source_manifest), "] Saving ",
+    source_manifest$crop_code[i]
+  )
+
+  r <- terra::rast(
+    paste0("/vsicurl/", source_manifest$source_url[i])
+  )
+
+  buffers_raster_crs <- st_transform(cities_bf, terra::crs(r))
+
+  terra::crop(
+    r,
+    terra::vect(buffers_raster_crs),
+    snap = "out",
+    filename = source_manifest$subset_file[i],
+    overwrite = TRUE
+  )
+
+  source_manifest$subset_created_at_utc[i] <- format(
+    Sys.time(),
+    tz = "UTC",
+    format = "%Y-%m-%dT%H:%M:%SZ"
+  )
+
+  # Simple provenance record: source information plus subset date
+  write.csv(
+    source_manifest,
+    file.path(dir_agri, "collection_log.csv"),
+    row.names = FALSE
+  )
+}
+```
+
+```{r}
+#Read and Extract mean agro-climatic potential yield (GAEZ res02)-V5
+# within a  buffer of each urban center boundary.
+# One column per crop/raster; one row per urban center
+
+# One row per city; retain original attributes and identifiers
+results <-cities%>%select("ID_UC_G0", "GC_UCN_MAI")%>%
+  st_drop_geometry(cities)
+
+
+# Separate table for data-coverage diagnostics
+coverage_results<-cities%>%select("ID_UC_G0", "GC_UCN_MAI")%>%
+  st_drop_geometry(cities)
+
+# One yield column per crop entry
+crop_columns <- paste0("gaez_", source_manifest$crop_code)
+
+for (i in seq_len(nrow(source_manifest))) {
+
+  message(
+    "[", i, "/", nrow(source_manifest), "] Extracting ",
+    source_manifest$crop_code[i]
+  )
+
+  r <- terra::rast(source_manifest$subset_file[i])
+
+  if (terra::nlyr(r) != 1) {
+    stop("Expected one raster layer: ", source_manifest$filename[i])
+  }
+
+  #buffers_raster_crs <- st_transform(buffers, terra::crs(r))
+
+  # Area-weighted mean potential yield within each buffer
+  crop_mean <- exactextractr::exact_extract(
+    r,
+    buffers_raster_crs,
+    fun = "weighted_mean",
+    weights = "area",
+    progress = FALSE
+  )
+
+  # All-missing buffers should return NA, not NaN
+  crop_mean[!is.finite(crop_mean)] <- NA_real_
+
+  results[[crop_columns[i]]] <- crop_mean
+
+  # Valid-data coverage: 1 for valid cells, 0 for missing cells
+  valid_cells <- !is.na(r)
+
+  coverage_results[[paste0(crop_columns[i], "_valid_pct")]] <-
+    100 * exactextractr::exact_extract(
+      valid_cells,
+      buffers_raster_crs,
+      fun = "weighted_mean",
+      weights = "area",
+      progress = FALSE
+    )
+}
+
+results <- results %>%
+  mutate(mean_all_crops = rowMeans(across(starts_with("gaez")), na.rm = TRUE))
+
+coverage_results<- coverage_results %>%
+  mutate(mean_all_crops = rowMeans(across(starts_with("gaez")), na.rm = TRUE))
+
+
+# ============================================================
+# 6. Save & Summarise
+# ============================================================
+message("Cities with 100% raster coverage across all crops:", sum(coverage_results$mean_all_crops == 100,  na.rm = TRUE))
+
+message("Cities with 80% raster coverage across all crops: ", sum(coverage_results$mean_all_crops <= 90,  na.rm = TRUE))
+
+message("Cities with 80% raster coverage across all crops: : ", sum(coverage_results$mean_all_crops <= 80,  na.rm = TRUE))
+
+results %>%
+  summarise(across(everything(), ~ all(. != 0, na.rm = TRUE))) %>%
+  rowSums()
+
+message("Number of raster crops reporting production potential (production potential is not 0 in all the cities'buffers: ", sum(colSums(results != 0) > 0), " crops, out of the 112 analyzed")
+
+#Save results and coverage
+write.csv(results, paste0(dir_agri, country, "_uc_", "Agri_Potential.csv"), row.names = FALSE)
+write.csv(coverage_results, paste0(dir_agri, country, "_uc_", "Agri_Raster_coverage.csv"), row.names = FALSE)
+
+#Save only index variables
+agri_poten <- results%>%select(ID_UC_G0, mean_all_crops)%>%
+  st_drop_geometry()
+names(agri_poten)[names(agri_poten) == "mean_all_crops"] <- "agri_poten"
+write.csv(agri_poten, paste0(dir_index, country, "_uc_", "agri_poten.csv"), row.names = FALSE)
+uc_country<-left_join(uc_country, agri_poten, by="ID_UC_G0")
+
+#remove
+
+rm(agri_poten, buffers_raster_crs, cities_bf, coverage_results, source_manifest, valid_cells)
+gc()
+```
+
+
+

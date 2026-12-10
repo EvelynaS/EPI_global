@@ -1,0 +1,46 @@
+"fid","ID_UC_G0","GC_UCC_LON","GC_UCC_LAT","GC_UCN_MAI","GC_CNT_GAD","GC_DEV_WIG","GC_DEV_USR","GC_POP_TOT","nearest_station_name","distance_m","distance_km"
+133,135,3418774.827,56573.94617,"Busia","Kenya","Lower Middle","Sub-Saharan Africa",86348.98529,"Malaba",26443.8509689702,26.44
+304,308,3454465.098,-131822.5946,"Migori","Kenya","Lower Middle","Sub-Saharan Africa",77425.10812,"Kisian",112979.090807126,112.98
+456,463,3463362.66,70360.4865,"Bungoma","Kenya","Lower Middle","Sub-Saharan Africa",98411.45174,"Bungoma",450.918056411129,0.45
+600,609,3479567.042,10252.78715,"Vihiga","Kenya","Lower Middle","Sub-Saharan Africa",86079.72904,"Luanda",16768.3171493332,16.77
+734,746,3483855.456,-83304.33467,"Kisii","Kenya","Lower Middle","Sub-Saharan Africa",190856.9178,"Kibos",67347.9262489518,67.35
+861,874,3482647.873,35536.39749,"Kakamega","Kenya","Lower Middle","Sub-Saharan Africa",125259.1883,"Butere",28436.2542870844,28.44
+977,994,3484824.6,-11440.75201,"Kisumu","Kenya","Lower Middle","Sub-Saharan Africa",452000.4631,"Kibos",5199.5131287669,5.2
+1090,1110,3506964.648,127498.1041,"Kitale","Kenya","Lower Middle","Sub-Saharan Africa",182451.2779,NA,1701.1953979591,1.7
+1199,1220,3534271.031,64872.31196,"Eldoret","Kenya","Lower Middle","Sub-Saharan Africa",439306.5233,"Eldoret",945.860719999204,0.95
+1302,1326,3535525.852,-44788.46881,"Kericho","Kenya","Lower Middle","Sub-Saharan Africa",55990.05095,NA,17100.8468192347,17.1
+1402,1429,3564578.668,385004.8067,"Lodwar","Kenya","Lower Middle","Sub-Saharan Africa",68119.30669,NA,242304.475652632,242.3
+1501,1529,3616127.267,-35745.92146,"Nakuru","Kenya","Lower Middle","Sub-Saharan Africa",628217.6479,"Nakuru",747.670078288293,0.75
+1594,1625,3651987.57,-87996.49301,"Naivasha","Kenya","Lower Middle","Sub-Saharan Africa",244867.7157,"Naivasha Railway Station",1210.78273318751,1.21
+1682,1717,3692903.919,-156356.6215,"Nairobi","Kenya","Lower Middle","Sub-Saharan Africa",6646256.557,"Kariobangi South",3912.29310077181,3.91
+1769,1806,3674119.653,-167062.4389,"Ngong","Kenya","Lower Middle","Sub-Saharan Africa",75218.89971,"Mutuini",7583.02303741363,7.58
+1854,1894,3682699.331,-145425.9172,"Ndenderu","Kenya","Lower Middle","Sub-Saharan Africa",54108.76624,"Gitaru",10744.7474520354,10.74
+1936,1978,3682439.805,-172173.1634,"Ongata Rongai","Kenya","Lower Middle","Sub-Saharan Africa",144132.1414,"Kibera",9910.38080950455,9.91
+2015,2058,3689955.289,-143224.9001,"Kiambu","Kenya","Lower Middle","Sub-Saharan Africa",77140.93965,NA,11836.5850465937,11.84
+2093,2138,3703854.939,-52994.99006,"Nyeri","Kenya","Lower Middle","Sub-Saharan Africa",66311.77765,NA,7147.35407026379,7.15
+2170,2217,3704265.086,-181249.0018,"Kitengela","Kenya","Lower Middle","Sub-Saharan Africa",105486.4742,"Athi River (SGR)",2579.17304840938,2.58
+2244,2296,3716904.078,-130576.4451,"Thika","Kenya","Lower Middle","Sub-Saharan Africa",124580.1316,"Thika",613.404002181314,0.61
+2318,2374,3733893.367,-187303.5886,"Machakos","Kenya","Lower Middle","Sub-Saharan Africa",93679.35485,"Tawa Stage",20462.1953225768,20.46
+2391,2447,3755941.943,-62733.25863,"Embu","Kenya","Lower Middle","Sub-Saharan Africa",333699.8381,"Sagana",35154.8619086372,35.15
+2458,2517,3773247.601,6416.241371,"Meru","Kenya","Lower Middle","Sub-Saharan Africa",117462.5823,"Karatina",82584.970100846,82.58
+2522,2584,3803310.674,35649.10187,"KK Market Centre","Kenya","Lower Middle","Sub-Saharan Africa",65236.62005,"Karatina",124857.807583839,124.86
+2587,2649,3926022.832,90412.65657,"Mado Gashi","Kenya","Lower Middle","Sub-Saharan Africa",60846.88469,"Karatina",264371.643212494,264.37
+2650,2713,3946531.811,415512.9107,"Bute Town","Kenya","Lower Middle","Sub-Saharan Africa",57068.35163,"Chaka Railway Station",493497.583892528,493.5
+2712,2777,3957454.302,125850.4446,"Habswein","Kenya","Lower Middle","Sub-Saharan Africa",77526.16248,"Karatina",310926.154696023,310.93
+2773,2840,3958486.864,-529762.3233,"Ukunda","Kenya","Lower Middle","Sub-Saharan Africa",61074.44666,NA,27135.1859298926,27.14
+2834,2902,3968900.164,-498701.494,"Mombasa","Kenya","Lower Middle","Sub-Saharan Africa",1617738.965,"Mombasa Central MGR Station",2570.69746564832,2.57
+2894,2963,3973690.829,-55536.99012,"Garissa","Kenya","Lower Middle","Sub-Saharan Africa",422142.9108,"bodaboda stage",264652.735657505,264.65
+2952,3023,3977935.982,-487081.9317,"Jumba la Mtwana","Kenya","Lower Middle","Sub-Saharan Africa",77070.29911,"Changamwe East",15431.1426876911,15.43
+3118,3197,4013028.973,216812.0691,"Wajir","Kenya","Lower Middle","Sub-Saharan Africa",219967.0344,"Karatina",409036.808513432,409.04
+3171,3253,4015850.642,-398584.0058,"Malindi","Kenya","Lower Middle","Sub-Saharan Africa",122250.1345,"Mariakani",100441.858380999,100.44
+3226,3308,4024922.57,-209052.2005,"Masalani","Kenya","Lower Middle","Sub-Saharan Africa",53355.2878,"Tsavo",238880.03471993,238.88
+3279,3363,4026898.781,420217.8628,"Takaba","Kenya","Lower Middle","Sub-Saharan Africa",138348.1291,"Chaka Railway Station",550509.056898906,550.51
+3332,3417,4036367.819,497398.7264,"Lulis","Kenya","Lower Middle","Sub-Saharan Africa",50357.42068,"Chaka Railway Station",612368.479617933,612.37
+3382,3469,4037901.986,487084.6082,"Banissa","Kenya","Lower Middle","Sub-Saharan Africa",81492.51295,"Chaka Railway Station",605882.460536217,605.88
+3431,3521,4037570.411,23361.42304,"Dagahaley Refugee Camp","Kenya","Lower Middle","Sub-Saharan Africa",81387.2397,"Sagana",355669.004567348,355.67
+3482,3573,4039647.622,6569.159923,"Dadaab","Kenya","Lower Middle","Sub-Saharan Africa",165576.9589,"bodaboda stage",353337.328414096,353.34
+3533,3625,4040544.477,13832.48141,"Ifo Refugee Camp","Kenya","Lower Middle","Sub-Saharan Africa",77522.74094,"Sagana",356660.78471052,356.66
+3582,3676,4045984.826,-78.139245,"Hagadera Refugee Camp","Kenya","Lower Middle","Sub-Saharan Africa",198013.52,"bodaboda stage",357410.373708161,357.41
+3714,3816,4098862.938,347513.3917,"El Wak","Kenya","Lower Middle","Sub-Saharan Africa",262677.1425,"Karatina",558708.648598419,558.71
+3757,3861,4123840.449,389469.1395,"Lafey","Kenya","Lower Middle","Sub-Saharan Africa",67851.57451,"Karatina",605082.504778261,605.08
+3799,3906,4187958.793,486217.2564,"Mandera","Kenya","Lower Middle","Sub-Saharan Africa",130114.1799,"Karatina",718060.84964425,718.06

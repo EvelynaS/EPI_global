@@ -1,0 +1,190 @@
+---
+title: "Road_Density"
+author: "Evelyn Sanchez with inputs from Putu Sanjiwacika Wibisana"
+date: "2026-11-13"
+output: html_document
+---
+
+```{r}
+# ============================================================
+#  Road Density
+# ============================================================
+# Calculates two road-access variables for all cities in the uc_country
+#
+#   1. Road density (km of road per km2 of city area).
+#      Road classes included: motorway, motorway_link, trunk, trunk_link,
+#      primary, primary_link, secondary, secondary_link, tertiary,
+
+#
+# Method - road density:
+#   1. Intersect road network with each city polygon.
+#   2. Sum the length of clipped road segments within each city (km).
+#   3. Divide by city polygon area (km2) -> road density (km/km2).
+
+
+dir.create(file.path(dir_data, "Access/Roads"), showWarnings = FALSE)
+dir_road<-file.path(dir_data, "Access/Roads/")
+
+# Get data from osm directly for the whole country (use oe_get, to handle large data request)
+country_roads <- oe_get_network(
+  place = type_country,
+  mode = "driving" #driving filters our all the non motorized 
+)
+
+#save data from
+#Save as GeoPackage (.gpkg) #no shapefile
+st_write(country_roads, paste0(dir_road, country, "_road_network.gpkg"), delete_dsn = TRUE)
+ 
+country_roads<-country_roads %>%
+  filter(highway %in% c("motorway", "motorway_link",
+                       "trunk",    "trunk_link",
+                       "primary",  "primary_link",
+                       "secondary", "secondary_link",
+                       "tertiary", "tertiary_link"))
+
+# Explicitly use spherical calculations for longitude/latitude data
+#calculates distances along a spherical Earth and returns them in metres (no need to convert)
+sf_use_s2(TRUE)
+#set cities crs
+uc_country <- sf::st_transform(uc_country,crs = distance_crs)%>%
+   st_make_valid()
+#set roads crs
+country_roads <- sf::st_transform(country_roads, crs = distance_crs)%>%
+   st_make_valid()
+
+# ============================================================
+# 4. Clip Roads to Each City and Sum Length
+# ============================================================
+# st_intersection clips road segments to the city boundary so
+# segments crossing city edges are counted only once per city.
+
+message("Clipping roads to city boundaries and summing lengths...")
+
+road_length_km <- numeric(nrow(uc_country))
+
+for (i in seq_len(nrow(uc_country))) {
+  
+  city_poly <- uc_country[i, ]
+  # Select roads intersecting this city
+  candidate_idx <- st_intersects(
+  city_poly,
+  country_roads
+  )[[1]]
+
+roads_candidate <- country_roads[candidate_idx, ]
+  
+# No matching roads: record zero and move to the next city  
+  if (nrow(roads_candidate) == 0) {
+    road_length_km[i] <- 0
+    next
+  }
+  
+  clipped <- tryCatch(
+    st_intersection(roads_candidate, city_poly),
+    error = function(e) {
+      message("  [WARN] City ", i, " (", uc_country$city_nm[i],
+              "): intersection error -- ", e$message)
+      return(NULL)
+    }
+  )
+  
+ if (is.null(clipped)) {
+  road_length_km[i] <- NA_real_
+} else if (nrow(clipped) == 0) {
+  road_length_km[i] <- 0
+} else {
+    # Keep only line and multiline geometries (drop points from touches)
+    clipped <- clipped %>%
+      filter(st_geometry_type(.) %in% c("LINESTRING", "MULTILINESTRING"))
+    road_length_km[i] <- sum(as.numeric(st_length(clipped))) / 1000
+  }
+  
+  if (i %% 20 == 0 || i == nrow(uc_country))
+    message("  ", i, " / ", nrow(uc_country), " cities processed")
+}
+
+# Attach road lengths to the city polygons, in the same row order
+uc_country$road_len <- road_length_km
+
+# Road density: km of selected roads per km²
+uc_country<-uc_country%>%
+  mutate(road_den=road_len / area_km2)
+```
+
+```{r}
+#   2 Straight-line distance (km) from each city centroid to the nearest
+#      point on the main Corridor highway
+
+#open corridor shp
+corridor_shp<-st_read(corridor, quiet = TRUE)
+cent_country <- sf::st_transform(cent_country, crs = distance_crs)
+
+message("Computing straight-line distance to nearest corridor...")
+
+corr_dist_km <- if (nrow(corridor_shp) > 0) {
+  corridor_shp <- corridor_shp %>%
+    st_transform(distance_crs) %>%
+    st_make_valid() %>%
+    st_union()   # single geometry: one distance call per city
+  as.numeric(st_distance(cent_country,  corridor_shp)) / 1000
+} else {
+  warning("roads_T5 is empty; t5_dist_km set to NA for all cities.")
+  rep(NA_real_, nrow(uc_country))
+}
+
+message("Corridor distance (km) summary:")
+print(summary(corr_dist_km))
+message("Cities within 10 km of main corridor : ", sum(corr_dist_km <= 10,  na.rm = TRUE))
+message("Cities within 50 km of main corridor : ", sum(corr_dist_km <= 50,  na.rm = TRUE))
+
+#Attach results in the same order as polygons
+uc_country$corr_dist_km <- corr_dist_km
+```
+
+```{r}
+# ============================================================
+# 6. Summary
+# ============================================================
+message("\n--- Road Access Variables Complete ---")
+message("Cities with road coverage   : ",
+        sum(uc_country$road_len > 0))
+message("Cities with zero road length: ",
+        sum(uc_country$road_len == 0))
+
+message("\nRoad length (km) summary:")
+print(summary(uc_country$road_len))
+
+message("\nRoad density (km/km2) summary:")
+print(summary(uc_country$road_den))
+
+message("\nTop 10 cities by road density:")
+uc_country %>%
+  arrange(desc(road_den)) %>%
+  select(GC_UCN_MAI, road_len, road_den) %>%
+  head(10) %>%
+  print()
+
+message("\nT5 distance (km) summary:")
+print(summary(uc_country$corr_dist_km))
+```
+```{r}
+#Save only index variables
+road_den <- uc_country%>%select(ID_UC_G0, GC_UCN_MAI, road_len, road_den, corr_dist_km)%>%
+  st_drop_geometry()
+
+write.csv(road_den, paste0(dir_index, country, "_uc_", "road_den.csv"), row.names = FALSE)
+
+#Merge results to master uc_country file
+message("Road Density processed and saved in CSV file : ", dir_index)
+
+rm(road_den, country_roads, corridor, roads_candidate, road_length_km, clipped, city_poly)
+```
+
+
+
+
+
+
+
+
+

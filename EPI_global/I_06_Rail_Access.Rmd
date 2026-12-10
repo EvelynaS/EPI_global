@@ -1,0 +1,79 @@
+---
+title: "Rail Distance"
+author: "Evelyn Sanchez with inputs from Putu Sanjiwacika Wibisana"
+date: "2026-11-13"
+output: html_document
+---
+
+```{r}
+# ============================================================
+# Travel Time to Nearest Railway
+# Haversine Distance to Nearest Rail Station from City Centroids
+# ============================================================
+
+#Create folder
+dir.create(file.path(dir_data, "Access/Rail"), showWarnings = FALSE)
+dir_rail<-file.path(dir_data, "Access/Rail/")
+
+#get rail stations location for the country
+country_stations <- oe_get(
+  place = type_country,       
+  layer = "points",
+  extra_tags = "railway",
+  query = "SELECT * FROM points WHERE railway = 'station'"
+)
+
+#Save and convert to CRS
+st_write(country_stations, paste0(dir_road, country, "_rail_stations.shp"), delete_dsn = TRUE)
+sf_use_s2(TRUE)
+country_stations <- sf::st_transform(country_stations,crs = distance_crs)%>%
+   st_make_valid()
+```
+
+```{r}
+# ============================================================
+# 4. Haversine Distance Matrix & Nearest Station per City
+# ============================================================
+
+# st_distance with WGS84 uses spherical (haversine) calculations
+dist_matrix <- st_distance(cent_country, country_stations)  # metres
+
+# Nearest station index and distance for each city
+nearest_idx      <- apply(dist_matrix, 1, which.min)
+nearest_dist_m   <- apply(dist_matrix, 1, min)
+
+# ============================================================
+# 5. Attach Results to Cities Layer
+# ============================================================
+
+cities_result <- cent_country %>%
+  mutate(
+    nearest_station_name = country_stations$name[nearest_idx],
+    distance_m           = as.numeric(nearest_dist_m),
+    distance_km          = round(distance_m / 1000, 2)
+  ) %>%
+  st_drop_geometry()
+
+# ============================================================
+# 6. Save & Summarise
+# ============================================================
+message("Cities within 5 km of railway station : ", sum(cities_result$distance_km <= 5,  na.rm = TRUE))
+message("Cities within 10 km of railway station : ", sum(cities_result$distance_km <= 10,  na.rm = TRUE))
+message("Cities within 50 km of railway station : ", sum(cities_result$distance_km <= 50,  na.rm = TRUE))
+
+#Save full results
+write.csv(cities_result, paste0(dir_rail, country, "_uc_", "rail.csv"), row.names = FALSE)
+#Save only var for index
+cities_result<-cities_result%>%select(ID_UC_G0, distance_km)
+names(cities_result)[names(cities_result) == "distance_km"] <- "dist_rail"
+write.csv(cities_result, paste0(dir_index, country, "_uc_", "rail.csv"), row.names = FALSE)
+uc_country<-left_join(uc_country, cities_result, by="ID_UC_G0")
+
+#Merge results to master uc_country file
+message("Access to rail processed and saved in CSV file : ", dir_index)
+
+rm(port_data, kenya_roads, country_stations, cities_result, dist_matrix, nearest_idx, nearest_dist_m)
+```
+
+
+

@@ -1,0 +1,239 @@
+---
+title: "01_Population_GHSL_WordPop"
+author: "Evelyn Sanchez"
+date: "2026-11-10"
+output: html_document
+---
+
+#GHSL
+```{r}
+# ============================================================
+#  GHSL AND World pop estimated
+# ============================================================
+# ---------Population related estimates------------------------
+#  Calculate 3 indicators:
+#  1. Population Density (GHSL based but possible to adjust for WorldPop)
+#  2. Built-up density (GHSL 2025)
+#  3. Share of working Age population based on WorldPop age groups
+
+#--------Create folder for Population folders----------------------
+dir.create(file.path(dir_data, "Population"), showWarnings = FALSE)
+dir_pop<-file.path(dir_data, "Population")
+```
+
+
+```{r}
+# ============================================================
+#  GHSL population
+# ============================================================
+#Downloaded version to global data folder , as data is heavy too heavy https://human-settlement.emergency.copernicus.eu/download.php?ds=pop 
+#Data download via link Nov10, 2026
+#Product: GHS-POP, epoch: 2025, resolution: 100m, coordinate system: Mollweide
+
+#read raster
+ghsl_pop<-  rast(paste0(dir_global, "GHS_POP_E2025_GLOBE_R2023A_54009_100_V1_0.tif", sep="")) #Confirm file name
+#match coordinated
+uc_country <- st_transform(uc_country, crs = st_crs(ghsl_pop))
+ghsl_pop <- terra::crop(ghsl_pop, uc_country)
+
+#extract
+uc_country$ghsl_pop<- exact_extract(ghsl_pop, uc_country, "sum")
+#area
+uc_country$area_m2 <- as.numeric(sf::st_area(uc_country))
+uc_country$area_km2 <- as.numeric(sf::st_area(uc_country))/ 1e6
+#pop density
+uc_country$ghsl_popden <- (uc_country$ghsl_pop / uc_country$area_km2)
+```
+
+```{r}
+# ============================================================
+#  Worldpop all population
+# ============================================================
+#Retrived directly from World pop - City scan has only data for 2020, folder worldpop-global2 has data for 2025 but only for some countries
+
+# settings
+year <- 2025
+resolution <- "100m"
+
+# Request WorldPop for the available files
+api_url <- sprintf(
+  "https://api.worldpop.org/v3/countries/%s/files?year=%s",
+  country, year)
+
+metadata <- jsonlite::fromJSON(api_url)
+
+#Extract the population raster URL
+raster_url <- metadata$population[[resolution]]
+
+stopifnot(
+  is.character(raster_url),
+  length(raster_url) == 1L,
+  !is.na(raster_url)
+)
+
+# Inspect the selected release and file
+metadata$release
+raster_url
+
+#Download to country folder
+local_file <- file.path(dir_pop, basename(raster_url))
+options(timeout = max(600, getOption("timeout")))
+
+if (!file.exists(local_file)) {
+  download.file(raster_url, local_file, mode = "wb")
+}
+# Open the saved raster & extract
+wpop_pop <- terra::rast(local_file)
+uc_country <- st_transform(uc_country, crs = st_crs(wpop_pop))
+uc_country$wp_pop<- exact_extract(wpop_pop, uc_country, "sum")
+uc_country$wp_popden <- (uc_country$wp_pop / uc_country$area_km2)
+```
+
+```{r}
+# ============================================================
+# #World pop group population
+# ============================================================
+
+# Download total-sex World Pop population counts for ages 15–64. Download through api
+#In CityScan data is not available for "t" total counts, only separate files per sex (also only separate files available by sex )
+worldpop_working_age_collect <- function(
+    country,
+    year,
+    output_dir = dir_pop
+) {
+
+  stopifnot(
+    length(country) == 1L,
+    grepl("^[A-Z]{3}$", country),
+    length(year) == 1L,
+    year %in% 2015:2030
+  )
+  ages <- seq(15, 60, by = 5)
+
+  # Construct the filenames and source URLs
+  filenames <- sprintf(
+    "%s_t_%02d_%s_CN_100m_R2025A_v1.tif",
+    tolower(country), ages, year
+  )
+
+  base_url <- sprintf(
+    paste0(
+      "https://data.worldpop.org/GIS/AgeSex_structures/",
+      "Global_2015_2030/R2025A/%s/%s/v1/100m/constrained"
+    ),
+    year, country
+  )
+
+  urls <- paste(base_url, filenames, sep = "/")
+
+  # Separate countries, years, and dataset versions locally
+  destination <- file.path(
+    dir_pop, country, as.character(year),
+    "R2025A_v1", "agesex_100m"
+  )
+
+  paths <- file.path(dir_pop, filenames)
+
+  # Allow longer downloads; restore the previous timeout on exit
+  old_options <- options(timeout = max(1800, getOption("timeout")))
+  on.exit(options(old_options), add = TRUE)
+
+  for (i in seq_along(paths)) {
+
+    # Reuse previously downloaded files
+    if (file.exists(paths[i]) && file.size(paths[i]) > 0) {
+      message("Using existing file: ", filenames[i])
+      next
+    }
+
+    message("Downloading ages ", ages[i], "–", ages[i] + 4)
+
+    # An interrupted download will not be treated as a complete file
+    temporary_file <- paste0(paths[i], ".part")
+
+    status <- download.file(
+      url = urls[i],
+      destfile = temporary_file,
+      mode = "wb",
+      method = "libcurl"
+    )
+
+    if (status != 0L || file.size(temporary_file) == 0) {
+      stop("Download failed: ", urls[i])
+    }
+
+    if (!file.rename(temporary_file, paths[i])) {
+      stop("Could not move downloaded file to: ", paths[i])
+    }
+
+    # Record the source and actual download time
+    write.csv(
+      data.frame(
+        url = urls[i],
+        downloaded_utc = format(Sys.time(), tz = "UTC", usetz = TRUE)
+      ),
+      paste0(paths[i], ".source.csv"),
+      row.names = FALSE
+    )
+  }
+
+  names(paths) <- paste0("age_", ages, "_", ages + 4)
+  return(paths)
+}
+
+```
+
+```{r}
+year <- 2023 #most recent year
+#dowload rasters using function
+working_age_files <- worldpop_working_age_collect(
+  country = country,
+  year = year
+)
+
+working_age_rasters <- terra::rast(unname(working_age_files))
+names(working_age_rasters) <- names(working_age_files)
+
+population_by_age <- exact_extract(working_age_rasters, uc_country, "sum", force_df = TRUE)
+
+uc_country$pop_15_64 <- rowSums(population_by_age)
+uc_country<-uc_country%>%mutate(lfp_sh=pop_15_64/wp_pop*100)
+
+rm(working_age_rasters)
+gc()
+```
+
+
+```{r}
+# ============================================================
+# #GHSL Build up- surface
+# ============================================================
+
+#downloaded version to global data folder , as data is too heavy for remote download https://human-settlement.emergency.copernicus.eu/download.php?ds=bu , data download via link Nov10, 2026
+#GHS-BUILT-S 2025 World_Mollweide
+
+#read raster
+ghsl_urban<-  rast(paste0(dir_global, "GHS_BUILT_S_E2030_GLOBE_R2023A_54009_100_V1_0.tif", sep="")) #Confirm file name
+#match coordinated
+uc_country <- st_transform(uc_country, crs = st_crs(ghsl_urban))
+ghsl_urban <- terra::crop(ghsl_urban, uc_country)
+
+#extract
+uc_country$urban_25<- exact_extract(ghsl_urban, uc_country, "sum")
+
+#Built_up percentage
+uc_country$urban_pct <- (uc_country$urban_25 / uc_country$area_m2) * 100
+
+## Save all files
+uc_ghsl_wpop <- uc_country%>%select(ID_UC_G0, GC_UCN_MAI, area_km2, urban_25, urban_pct, ghsl_pop, ghsl_popden, wp_pop, wp_popden,  pop_15_64,  lfp_sh)%>%
+  st_drop_geometry()
+
+write.csv(uc_ghsl_wpop, paste0(dir_index, country,"_", "uc_ghsl_wpop.csv"), row.names = FALSE)
+message("Saved POP GHSL CSV file : ", dir_index)
+
+rm(working_age_rasters, metadata, population_by_age)
+gc()
+
+message("GHSL and World pop data processed and saved in CSV file : ", dir_index)
+```
+

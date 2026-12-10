@@ -1,0 +1,235 @@
+---
+title: "2.Market_Access"
+author: "Evelyn Sanchez"
+date: "2026-11-16"
+output: html_document
+---
+
+```{r}
+#Description
+# -----------
+# Calculates Hanson-style Market Access Index (MAI) 
+#
+#   * MAI_dom_i = sum_{j in Country, j != i} pop_j / d_ij^theta
+#   * MAI_int_i = sum_{j in NEIGHBOURS}  pop_j / d_ij^theta
+#
+# where d_ij is the great-circle (haversine) distance in km between
+# centroids of cities i and j, and pop_j is GHSL UCDB 2025 population.
+
+```
+
+```{r}
+dir.create(file.path(dir_data, "Access"), showWarnings = FALSE)
+dir.create(file.path(dir_data, "Access/Market"), showWarnings = FALSE)
+dir_mrk<-file.path(dir_data, "Access/Market/")
+
+THETA <- 1.5
+DIST_UNIT <- "km"
+
+# ============================================================
+#  Build MAI destination universe: country +  neighbors
+# ============================================================
+
+cent_neigh <- sf::st_transform(cent_neigh, crs = distance_crs)%>%
+   st_make_valid()
+
+cent_country <- sf::st_transform(cent_country, crs = distance_crs)%>%
+   st_make_valid()
+#mai universe all cities in the
+mai_universe<-rbind(cent_country, cent_neigh)
+
+
+mai_universe <- mai_universe%>%
+  rename(
+    city_id    = ID_UC_G0,
+    city_name  = GC_UCN_MAI,
+    country    = GC_CNT_GAD,
+    population = GC_POP_TOT,
+  ) %>%
+  mutate(city_id = as.character(city_id))
+
+mai_universe <- mai_universe%>%
+  mutate(
+    lon = st_coordinates(.)[, 1],
+    lat = st_coordinates(.)[, 2]
+  )%>%st_drop_geometry()
+
+
+mai_universe <- mai_universe %>%
+  filter(!is.na(population), population > 0) %>%
+  mutate(is_country = country == type_country)
+
+# ============================================================
+# 4. Build full origin set (all cities)
+# ============================================================
+
+origins<- cent_country %>%
+rename(
+    city_id    = ID_UC_G0,
+    city_name  = GC_UCN_MAI,
+    country    = GC_CNT_GAD,
+    population = GC_POP_TOT,
+  ) %>%
+  mutate(city_id = as.character(city_id))
+
+origins<- origins %>%
+mutate(
+    lon = st_coordinates(.)[, 1],
+    lat = st_coordinates(.)[, 2]
+  )%>%st_drop_geometry()
+
+stopifnot(
+  !anyNA(origins$city_id),
+  !anyNA(mai_universe$city_id),
+  !anyDuplicated(origins$city_id),
+  !anyDuplicated(mai_universe$city_id),
+  !anyNA(mai_universe$is_country)
+)
+
+```
+
+```{r}
+# ============================================================
+# Pairwise haversine distances and Hanson MAI 
+# No internatinal penalty 
+# ============================================================
+
+dist_mat <- geosphere::distm(
+  x   = as.matrix(origins[,      c("lon", "lat")]),
+  y   = as.matrix(mai_universe[, c("lon", "lat")]),
+  fun = distHaversine
+)
+if (DIST_UNIT == "km") dist_mat <- dist_mat / 1000
+
+suppressWarnings({
+  w_mat <- 1 / (dist_mat ^ THETA)
+})
+w_mat[!is.finite(w_mat)] <- 0
+
+pop_vec <- mai_universe$population
+country_vec <- mai_universe$is_country
+
+weighted_pop <- sweep(w_mat, 2, pop_vec, `*`)
+
+mai_dom <- rowSums(weighted_pop[,  country_vec, drop = FALSE])
+mai_int <- rowSums(weighted_pop[, !country_vec, drop = FALSE])
+
+mai_out <- origins %>%
+  mutate(
+    theta         = THETA,
+    dist_unit     = DIST_UNIT,
+    mai_dom       = mai_dom,
+    mai_int       = mai_int,
+    mai_total     = mai_dom + mai_int,
+    mai_int_share = if_else(
+  mai_total > 0,
+  mai_int / mai_total,
+  NA_real_
+)
+  ) %>%
+  select(city_id, city_name, country, population,
+         lon, lat, theta, dist_unit,
+         mai_dom, mai_int, mai_total, mai_int_share)
+
+
+```
+
+```{r}
+
+# ============================================================
+# Pairwise haversine distances and Hanson MAI - 
+# Apply internatinal penalty of 6O km
+# ============================================================
+border_hours <- c(0, 1)
+reference_speed_kmh <- 60 # modify (the cost of extra time for crossing border in km)
+
+scenario_results <- list()
+for (hours in border_hours) {
+
+penalty_km <- hours * reference_speed_kmh
+
+  # Copy the original distances
+  dist_test <- dist_mat
+
+  # Apply the burden only to foreign destinations
+  dist_test[, !country_vec] <-dist_mat[, !country_vec, drop = FALSE] + penalty_km
+
+  # Keep existing treatment of zero self-distances
+  weights_test <- 1 / (dist_test ^ THETA)
+  weights_test[!is.finite(weights_test)] <- 0
+
+  weighted_pop_test <- sweep(weights_test, 2, pop_vec, `*`)
+
+  domestic <- rowSums(weighted_pop_test[, country_vec, drop = FALSE])
+  international <- rowSums( weighted_pop_test[, !country_vec, drop = FALSE])
+
+  scenario_results[[as.character(hours)]] <- origins %>%
+    mutate(
+      border_delay_hours = hours,
+      reference_speed_kmh = reference_speed_kmh,
+      border_equiv_km = penalty_km,
+      theta = THETA,
+      dist_unit = "km",
+      mai_dom = domestic,
+      mai_int = international,
+      mai_total = domestic + international,
+      mai_int_share = if_else(
+        mai_total > 0,
+        mai_int / mai_total,
+        NA_real_
+      ),
+      rank_total = min_rank(desc(mai_total))
+    )
+}
+
+mai_border_tests <- bind_rows(scenario_results)
+```
+
+```{r}
+# ============================================================
+# Pairwise haversine distances and Hanson MAI - 
+# Apply internatinal penalty 
+# ============================================================
+border_comparison <- mai_border_tests %>%
+  select(
+    city_id, city_name, border_delay_hours,
+    mai_total, rank_total
+  ) %>%
+  pivot_wider(
+    names_from = border_delay_hours,
+    values_from = c(mai_total, rank_total),
+    names_glue = "{.value}_{border_delay_hours}h"
+  ) %>%
+  mutate(
+    score_change_pct = if_else( mai_total_0h > 0,
+      100 * (mai_total_1h / mai_total_0h - 1),
+      NA_real_),
+    rank_change = rank_total_0h - rank_total_1h)
+
+# ============================================================
+#  Save & Summarise
+# ============================================================
+#Save all variable
+#Results with no border penalty
+write.csv(mai_out, paste0(dir_mrk, country, "_uc_", "market_access_no_penalty.csv"), row.names = FALSE)
+#Results with border penalty
+write.csv(mai_border_tests, paste0(dir_mrk, country, "_uc_", "market_access_with_penalty.csv"), row.names = FALSE)
+#Comparison ranking and score penalty/non penalty
+write.csv(border_comparison, paste0(dir_mrk, country, "_uc_", "market_access_comparison.csv"), row.names = FALSE)
+
+#Save only index variables
+border_comparison <- border_comparison%>%select(city_id, mai_total_0h, mai_total_1h)
+names(border_comparison)[names(border_comparison) == "city_id"] <-"ID_UC_G0" 
+border_comparison$ID_UC_G0<-as.numeric(border_comparison$ID_UC_G0)
+write.csv(border_comparison, paste0(dir_index, country, "_uc_", "market_access.csv"), row.names = FALSE)
+#save to master
+uc_country<-left_join(uc_country, border_comparison, by="ID_UC_G0")
+
+#Merge results to master uc_country file
+message("Market Access results  processed and saved in CSV file : ", dir_index)
+
+rm(border_comparison, dist_mat, dist_test, mai_border_test, mai_out, mai_universe, origins, scenario_results, mai_border_tests)
+
+gc()
+```
+

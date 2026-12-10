@@ -1,0 +1,2 @@
+"source_url","source_filename","year","band","country","accessed_at_utc","subset_created_at_utc","subset_method","local_file"
+"https://storage.googleapis.com/city-scan-global-public/Gridded_GDP_1990_2022/rast_gdpTot_1990_2020_30arcsec.tif","rast_gdpTot_1990_2020_30arcsec.tif",2020,"gdp_2020","KEN","2026-12-10 19:47:07 UTC","2026-12-10 19:48:00 UTC","Crop to bounding extent of uc_country","/Users/eves/Library/CloudStorage/Dropbox/LATAM_WorldBank/2027/CPL/EPI/EPI_global/KEN_cities/Data/Economic_Performance//KEN_gdp_2020.tif"

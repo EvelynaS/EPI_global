@@ -1,0 +1,2 @@
+"dataset","version","country","cog_id","product","data_year","source_page","metadata_url","download_url","filename","downloaded_utc","file_size_bytes","md5"
+"HREA","1.1","KEN","KEN","set_lightscore",2020,"https://hrea.isr.umich.edu/data.html","https://globalnightlight.s3.amazonaws.com/HREAv1.1_COGs/KEN/KEN/set_lightscore/KEN_set_lightscore_2020.json","https://globalnightlight.s3.amazonaws.com/HREAv1.1_COGs/KEN/KEN/set_lightscore/KEN_set_lightscore_2020.tif","KEN_set_lightscore_2020.tif","2026-12-08T18:16:35Z",64417901,"7ffc5e36fdbfde9ffe217c5d69567f79"

@@ -1,0 +1,182 @@
+---
+title: "04_Electricity"
+author: "Evelyn Sanchez"
+date: "2026-11-12"
+output: html_document
+---
+
+```{r}
+# ============================================================
+#  Electricity Access
+# ============================================================
+#
+#HREA - High resolution electricity access
+#https://hrea.isr.umich.edu/data.html
+#set_lightscore ranges from 0 to 1 and represents a modelled likelihood of settlement electrification. It is provided for #settlement cells; missing values are not zero electricity access
+
+#Create folder for country Electricity raster files
+dir.create(file.path(dir_data, "Electricity"), showWarnings = FALSE)
+dir_elect<-file.path(dir_data, "Electricity")
+```
+
+```{r}
+#download parameters
+year <- 2020
+cog_id <- country
+product <- "set_lightscore"
+dataset_version <- "1.1"
+
+base_url <- "https://globalnightlight.s3.amazonaws.com"
+
+products <- c("set_lightscore", "set_pop")
+
+options(timeout = max(600, getOption("timeout")))
+
+country_url <- paste(
+  "https://globalnightlight.s3.amazonaws.com",
+  paste0("HREAv", dataset_version, "_COGs"),
+  country,
+  cog_id,
+  sep = "/"
+)
+
+# Store the local paths for both rasters
+hrea_files <- setNames(character(length(products)), products)
+
+# Download each product and document its source
+for (product in products) {
+
+  # Annual light scores and fixed population have different paths
+  if (product == "set_lightscore") {
+    file_stem <- paste(cog_id, product, year, sep = "_")
+    metadata_url <- paste(
+      country_url, product, paste0(file_stem, ".json"),
+      sep = "/"
+    )
+    asset_key <- "set_lightscore"
+    data_year <- year
+
+  } else {
+    file_stem <- paste(cog_id, product, sep = "_")
+    metadata_url <- paste(
+      country_url, paste0(file_stem, ".json"),
+      sep = "/"
+    )
+    asset_key <- "population"
+    data_year <- NA_integer_  # Fixed layer, not an annual estimate
+  }
+
+  metadata <- jsonlite::fromJSON(
+    metadata_url,
+    simplifyVector = FALSE
+  )
+
+  raster_url <- metadata$assets[[asset_key]]$href
+
+  stopifnot(
+    is.character(raster_url),
+    length(raster_url) == 1L,
+    !is.na(raster_url)
+  )
+
+  local_file <- file.path(dir_elect, paste0(file_stem, ".tif"))
+  manifest_file <- file.path(dir_elect, paste0(file_stem, "_manifest.csv"))
+  metadata_file <- file.path(dir_elect, paste0(file_stem, "_metadata.json"))
+
+  downloaded_now <- !file.exists(local_file)
+  downloaded_utc <- NA_character_
+
+  if (downloaded_now) {
+
+    message("Downloading: ", file_stem)
+    temporary_file <- paste0(local_file, ".part")
+
+    status <- download.file(
+      url = raster_url,
+      destfile = temporary_file,
+      mode = "wb",
+      method = "libcurl"
+    )
+
+    if (status != 0L) stop("Download failed: ", file_stem)
+
+    # Confirm that the downloaded file can be opened as a raster
+    invisible(terra::rast(temporary_file))
+
+    if (!file.rename(temporary_file, local_file)) {
+      stop("Could not save: ", local_file)
+    }
+
+    downloaded_utc <- format(
+      Sys.time(),
+      tz = "UTC",
+      format = "%Y-%m-%dT%H:%M:%SZ"
+    )
+
+  } else {
+    message("Using existing raster: ", file_stem)
+  }
+
+  # Preserve the original manifest when reusing an existing file
+  if (downloaded_now || !file.exists(manifest_file)) {
+
+    manifest <- data.frame(
+      dataset = "HREA",
+      version = dataset_version,
+      country = country,
+      cog_id = cog_id,
+      product = product,
+      data_year = data_year,
+      source_page = "https://hrea.isr.umich.edu/data.html",
+      metadata_url = metadata_url,
+      download_url = raster_url,
+      filename = basename(local_file),
+      downloaded_utc = downloaded_utc,
+      file_size_bytes = file.info(local_file)$size,
+      md5 = unname(tools::md5sum(local_file))
+    )
+
+    write.csv(manifest, manifest_file, row.names = FALSE)
+
+    jsonlite::write_json(
+      metadata,
+      metadata_file,
+      auto_unbox = TRUE,
+      pretty = TRUE
+    )
+  }
+
+  hrea_files[[product]] <- local_file
+}
+
+#  Open the two saved rasters
+lightscore <- terra::rast(hrea_files[["set_lightscore"]])
+hrea_pop   <- terra::rast(hrea_files[["set_pop"]])
+
+
+#Project cities to raster CRS for exact overlay
+uc_country <- sf::st_transform(uc_country, crs = terra::crs(lightscore))
+
+# Population-weighted light score, on a 0–1 scale (used pop from HREA to be consistent with the raster calculations)
+uc_country$elect_pw <- exactextractr::exact_extract(
+  lightscore,
+  uc_country,
+  fun = "weighted_mean",
+  weights = hrea_pop
+)
+
+message("Average likelihood of electrification: ", mean(uc_country$elect_pw, na.rm=TRUE))
+message("SD of likelihood of electrification: ", sd(uc_country$elect_pw, na.rm=TRUE))
+
+uc_elect <- uc_country%>%select(ID_UC_G0, GC_UCN_MAI, elect_pw)%>%
+  st_drop_geometry()
+
+write.csv(uc_elect, paste0(dir_index, country,"_", "uc_elect.csv"), row.names = FALSE)
+message("Electricity data processed and saved in CSV file : ", dir_index)
+
+
+rm(hrea_files, hrea_pop, metadata, metadata_file, manifest, metadata_url, uc_elect, lightscore)
+gc()
+```
+
+

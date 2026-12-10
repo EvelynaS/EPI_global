@@ -1,0 +1,127 @@
+---
+title: "03_Health_Access"
+author: "Evelyn Sanchez"
+date: "2026-11-12"
+output: html_document
+---
+
+```{r}
+
+# ============================================================
+#  Access to Health
+# ============================================================
+ #creates two variables:
+ # health_walk= # min to access a healthcare facility by walk
+# health_moto= # min to access a healthcare facility by motorized vehicle
+
+
+#dir.create(file.path(dir_global, "Health_acc"), showWarnings = FALSE)
+dir_health<-file.path(dir_global, "Health_acc/")
+
+#Run only to raster data in global
+
+#resources <- c(
+ # motorized = "2020_motorized_travel_time_to_healthcare",
+  #walking   = "2020_walking_only_travel_time_to_healthcare"
+#)
+
+#base_url <- paste0(
+ # "https://data.malariaatlas.org/geoserver/ows?",
+  #"service=CSW&version=2.0.1&request=DirectDownload&ResourceId=Explorer:"
+#)
+
+#options(timeout = max(3600, getOption("timeout")))
+
+# Store the resulting raster paths
+#healthcare_files <- setNames(character(length(resources)), names(resources))
+
+# Download and unzip each dataset
+#for (name in names(resources)) {
+
+ # resource <- resources[[name]]
+  #zip_file <- file.path(dir_health, paste0(resource, ".zip"))
+  #output_folder <- file.path(dir_health, resource)
+
+  #if (!file.exists(zip_file)) {
+   # temporary_file <- paste0(zip_file, ".part")
+
+    #status <- download.file(
+     # url = paste0(base_url, resource),
+      #destfile = temporary_file,
+      #mode = "wb",
+      #method = "libcurl"
+    #)
+
+    #if (status != 0L) stop("Download failed: ", resource)
+
+    #if (!file.rename(temporary_file, zip_file)) {
+     # stop("Could not save: ", zip_file)
+  #  }
+  #}
+
+ # unzip(zip_file, exdir = output_folder, overwrite = FALSE)
+
+  #tif_files <- list.files(
+   # output_folder,
+    #pattern = "\\.geotiff?$",
+    #full.names = TRUE,
+    #recursive = TRUE,
+    #ignore.case = TRUE
+  #)
+
+  #if (length(tif_files) != 1L) {
+   # stop("Expected one TIFF; inspect: ", output_folder)
+  #}
+
+  #healthcare_files[[name]] <- tif_files
+#}
+
+#saveRDS(
+ # healthcare_files,
+  #file.path(dir_health, "healthcare_files.rds")
+#)
+```
+
+
+```{r}
+
+# Open the rasters stored in global folder
+healthcare_files <- readRDS(
+  paste0(dir_global, "healthcare_files.rds")
+)
+
+health_moto <- terra::rast(healthcare_files[["motorized"]])
+health_walk <- terra::rast(healthcare_files[["walking"]])
+```
+
+```{r}
+# Project cities to raster CRS for exact overlay
+health_moto <- terra::project(health_moto, ghsl_pop, method = "bilinear")
+health_walk <- terra::project(health_walk, ghsl_pop, method = "bilinear")
+uc_country<- st_transform(uc_country, terra::crs(health_moto))
+
+# ---- mean weighted pop within each city polygon ----
+uc_country$health_moto <- exact_extract(
+  health_moto,
+  uc_country,
+  fun = "weighted_mean",
+  weights = ghsl_pop
+)
+
+uc_country$health_walk <- exact_extract(
+  health_walk,
+  uc_country,
+  fun = "weighted_mean",
+  weights = ghsl_pop
+)
+
+uc_health <- uc_country%>%select(ID_UC_G0, GC_UCN_MAI, health_walk, health_moto)%>%
+  st_drop_geometry()
+
+write.csv(uc_health, paste0(dir_index, country,"_", "uc_health.csv"), row.names = FALSE)
+message("WASH data processed and saved in CSV file : ", dir_index)
+
+rm(healthcare_files, health_moto, health_walk,  uc_health)
+gc()
+```
+

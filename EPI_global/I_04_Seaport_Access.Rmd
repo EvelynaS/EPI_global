@@ -1,0 +1,194 @@
+---
+title: "Sea Port_Access"
+author: "Evelyn Sanchez with inputs from Putu Sanjiwacika Wibisana"
+date: "2026-11-13"
+output: html_document
+---
+
+```{r}
+
+# ============================================================
+#  Sea port Access
+# ============================================================
+# Description
+# -----------
+# Haversine distance from each city centroid to nearest seaport
+
+#Data
+#------------
+#Direct download as the data requires log in access
+#Website: https://app.hubocean.earth/catalog/dataset/a1195213-790e-4171-b70d-44ed42f827f0/world-port-index
+#Dataset name: original dataset name a1195213-790e-4171-b70d-44ed42f827f0
+#Date: Nov 13th, 2026
+
+#noted to improve: there is an automatic service to download directly from website but the package from github doesn't seem to work and also requires to add a client key, for now direct download process
+
+dir.create(file.path(dir_data, "Access/Port"), showWarnings = FALSE)
+dir_port<-file.path(dir_data, "Access/Port/")
+
+port_data<-read.csv(paste0(dir_global, "a1195213-790e-4171-b70d-44ed42f827f0.csv")) #change file if needed
+
+# ============================================================
+#Filter to Seaports Only
+
+#WPI HARBORTYPE
+#[1] "Open Roadstead"       "Coastal (Natural)"    "Coastal (Breakwater)" "River (Natural)"      ""                    
+ #[6] "River (Basins)"       "Canal or Lake"        "Coastal (Tide Gates)" "River (Tide Gates)"   "Typhoon Harbor"
+
+#Harbor.Size
+#"Very Small" "Medium"     "Small"      ""           "Large"
+# ============================================================
+
+costal<-c("Coastal (Natural)", "Coastal (Tide Gates)", "Open Roadstead", "Typhoon Harbor")
+
+#Select only seaports with information
+port_data$iso3c<-countrycode(port_data$Country.Code, "country.name", "iso3c")
+                             
+port_data<-port_data %>%select(Harbor.Type, Harbor.Size, Harbor.Use , iso3c, Latitude, Longitude, World.Water.Body, Main.Port.Name)%>%
+filter(Harbor.Type %in% costal)%>%
+           filter(iso3c==country)
+        
+message(sprintf(
+  paste0(type_country, " has: %d seaports (large=%d, medium=%d, small=%d, very small=%d). Only Large and Medium seaports will be considered int the analysis"),
+  nrow(port_data),
+  sum(port_data$Harbor.Size == "Large"),
+  sum(port_data$Harbor.Size == "Medium"),
+  sum(port_data$Harbor.Size == "Small"),
+  sum(port_data$Harbor.Size == "Very Small")
+))
+
+
+#=======================================
+#Analysis
+#=======================================
+#calculates distances along a spherical Earth and returns them in metres (no need to convert)
+sf::sf_use_s2(TRUE)
+
+# Port coordinates are already longitude/latitude in WGS84
+port_data <- sf::st_as_sf(
+  port_data,
+  coords = c("Longitude", "Latitude"),
+  crs = distance_crs,
+  remove = FALSE
+)
+
+port_data <- port_data %>%
+  rename(name = Main.Port.Name)
+
+nearest_in_tier <- function(cent_country, port_data, tier_label) {
+  tier_pts <- port_data %>% filter(Harbor.Size == tier_label)
+  
+  short <- sub("_port$", "", tier_label)  # "large", "medium", "small"
+  col_name   <- paste0("nearest_", short, "_port_name")
+  col_dist_m <- paste0("nearest_", short, "_port_dist_m")
+  col_dist_k <- paste0("nearest_", short, "_port_dist_km")
+  
+  if (nrow(tier_pts) == 0) {
+    warning(sprintf(
+      "No %s ports; columns will be NA.",
+      tier_label))
+    out <- tibble(
+      !!col_name   := NA_character_,
+      !!col_dist_m := NA_real_,
+      !!col_dist_k := NA_real_
+    )
+    return(out[rep(1L, nrow(cent_country)), ])
+  }
+  
+  dist_matrix <- st_distance(cent_country, tier_pts)  # metres
+  nearest_idx <- apply(dist_matrix, 1, which.min)
+  nearest_d   <- apply(dist_matrix, 1, min)
+  
+  tibble(
+    !!col_name   := tier_pts$name[nearest_idx],
+    !!col_dist_m := as.numeric(nearest_d),
+    !!col_dist_k := round(as.numeric(nearest_d) / 1000, 2)
+  )
+}
+
+near_large  <- nearest_in_tier(cent_country, port_data, "Large")
+near_medium  <- nearest_in_tier(cent_country, port_data, "Medium")
+near_small  <- nearest_in_tier(cent_country, port_data, "Small")
+near_verysmall  <- nearest_in_tier(cent_country, port_data, "Very Small")
+
+
+# ============================================================
+# Attach Results to Cities Layer
+# ============================================================
+cities_result <- cent_country %>%
+  st_drop_geometry() %>%
+  bind_cols(near_large) %>%
+  bind_cols(near_medium) %>%
+  bind_cols(near_small) %>%
+  bind_cols(near_verysmall) %>%
+  # Combined "medium-or-large" accessibility variable: the smaller of
+  # the two tier-distances, plus the tier and name of whichever port
+  # is closer. 
+  mutate(
+    nearest_med_or_large_dist_m  = pmin(nearest_Large_port_dist_m,
+                                        nearest_Medium_port_dist_m,
+                                        na.rm = TRUE),
+    nearest_med_or_large_dist_km = round(nearest_med_or_large_dist_m / 1000, 2),
+    nearest_med_or_large_tier = case_when(
+      is.na(nearest_med_or_large_dist_m)                                       ~ NA_character_,
+      is.na(nearest_Large_port_dist_m)                                      ~ "medium_port",
+      is.na(nearest_Medium_port_dist_m)                                     ~ "large_port",
+      nearest_Large_port_dist_m <= nearest_Medium_port_dist_m            ~ "large_port",
+      TRUE                                                                     ~ "medium_port"
+    ),
+    nearest_med_or_large_name    = case_when(
+      nearest_med_or_large_tier == "large_port"  ~ nearest_Large_port_name,
+      nearest_med_or_large_tier == "medium_port" ~ nearest_Medium_port_name,
+      TRUE                                          ~ NA_character_
+    )
+  )
+
+```
+
+```{r}
+# ============================================================
+# Save & Summarise
+# ============================================================
+#Save all database
+write.csv(cities_result, paste0(dir_port, country,"_", "access_to_ports.csv"), row.names = FALSE)
+
+
+message("\nDistance summary (km):")
+summary_tbl <- cities_result %>%
+  summarise(
+    large_mean         = mean(nearest_Large_port_dist_km,   na.rm = TRUE),
+    large_median       = median(nearest_Large_port_dist_km, na.rm = TRUE),
+    medium_mean        = mean(nearest_Medium_port_dist_km,  na.rm = TRUE),
+    medium_median      = median(nearest_Medium_port_dist_km,na.rm = TRUE),
+    small_mean         = mean(nearest_Small_port_dist_km,   na.rm = TRUE),
+    small_median       = median(nearest_Small_port_dist_km, na.rm = TRUE),
+    med_or_large_mean  = mean(nearest_med_or_large_dist_km,    na.rm = TRUE),
+    med_or_large_median= median(nearest_med_or_large_dist_km,  na.rm = TRUE)
+  )
+print(as.data.frame(summary_tbl))
+
+message("\nTier serving as nearest medium-or-large port (city count):")
+print(as.data.frame(table(cities_result$nearest_med_or_large_tier,
+                          useNA = "ifany")))
+
+#Save only var for index
+cities_result<-cities_result%>%select(ID_UC_G0, nearest_med_or_large_dist_km)
+names(cities_result)[names(cities_result) == "nearest_med_or_large_dist_km"] <- "dist_port"
+write.csv(cities_result, paste0(dir_index, country, "_uc_", "seaport.csv"), row.names = FALSE)
+uc_country<-left_join(uc_country, cities_result, by="ID_UC_G0")
+
+#Merge results to master uc_country file
+message("Access to seaports processed and saved in CSV file : ", dir_index)
+
+rm(port_data, near_large, near_medium, near_small, near_verysmall, summary_tbl, cities_result)
+```
+
+```{r}
+#uc_data <- uc_country%>%
+ # st_drop_geometry()
+#write.csv(uc_data, paste0(dir_index, country,"_", "uc_data.csv"), row.names = FALSE)
+```
+
+
+
+

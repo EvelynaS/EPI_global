@@ -1,0 +1,137 @@
+---
+title: "Economic_Performance"
+author: "Evelyn Sanchez"
+date: "2026-11-27"
+output: html_document
+---
+
+```{r}
+#-----Create Folder for imaged
+dir.create(file.path(dir_data, "Economic_Performance"), showWarnings = FALSE)
+dir_gdp<-file.path(dir_data, "Economic_Performance/")
+```
+
+```{r}
+#Get GDP data from online files from city scan 
+
+gdp_year <- 2020
+
+gdp_filename <- "rast_gdpTot_1990_2020_30arcsec.tif"
+
+gdp_url <- paste0(
+  "https://storage.googleapis.com/",
+  "city-scan-global-public/Gridded_GDP_1990_2022/",
+  gdp_filename
+)
+
+gdp_band <- paste0("gdp_", gdp_year)
+
+gdp_all <- terra::rast(paste0("/vsicurl/", gdp_url))
+
+# Inspect the available years
+names(gdp_all)
+
+gdp <- gdp_all[[gdp_band]]
+
+gdp_accessed_at <- format(Sys.time(), tz = "UTC", usetz = TRUE)
+
+#dowload subset of data
+
+subset_file <- file.path(
+  dir_gdp,
+  paste0(country, "_", gdp_band, ".tif")
+)
+
+if (!file.exists(subset_file)) {
+
+  area <- sf::st_transform(df_epi, terra::crs(gdp))
+
+  terra::crop(gdp,terra::vect(area), snap = "out",filename = subset_file)
+  
+  manifest <- data.frame(
+    source_url = gdp_url,
+    source_filename = gdp_filename,
+    year = gdp_year,
+    band = gdp_band,
+    country = country,
+    accessed_at_utc = gdp_accessed_at,
+    subset_created_at_utc = format(
+      Sys.time(), tz = "UTC", usetz = TRUE
+    ),
+    subset_method = "Crop to bounding extent of uc_country",
+    local_file = subset_file
+  )
+
+write.csv(manifest, sub("\\.tif$", "_manifest.csv", subset_file), row.names = FALSE)}
+
+gdp_tot <- terra::rast(subset_file)
+
+```
+
+
+```{r}
+#Extract data
+df_epi <- st_transform(df_epi, crs(gdp_tot))
+df_epi$gdp_tot <- exactextractr::exact_extract(gdp_tot, df_epi, "sum")
+df_epi<-df_epi%>%mutate(gdp_pc=gdp_tot/ghsl_pop)
+
+```
+
+
+```{r}
+#Save only index variables
+gdp_data <- df_epi%>%select(ID_UC_G0, gdp_tot, gdp_pc)%>%
+  st_drop_geometry()
+
+write.csv(gdp_data , paste0(dir_index, country, "_uc_", "gdp_spatial.csv"), row.names = FALSE)
+
+message("Spatial GDP calculated and saved in CSV file : ", dir_index)
+
+rm(gdp, gdp_tot, gdp_all, manifest)
+
+gc()
+```
+
+#Additional productivity measure - Kenya (no for the global ) 
+
+```{r}
+
+############################
+## Section only for Kenya, this uses official data and shapefile and data at county level
+###############################
+
+shp_counties <- st_read(dsn = dir_shp, layer = "geoBoundaries-KEN-ADM1", quiet=TRUE)
+shp_counties <- sf::st_make_valid(shp_counties)
+shp_counties <-shp_counties %>% st_transform(st_crs(df_epi))
+
+
+#load gdp data from official reports
+off_gdp<-read.csv(paste0(dir_gdp, "kenya_gcp_by_activity_county_2021_2023.csv"))%>%
+  filter(year== 2023)
+
+
+shp_counties<-left_join(shp_counties, off_gdp, by="shapeISO")
+
+#select gdp per capita for agri and total
+shp_counties<-shp_counties%>%select(pc_A, pc_GCP)
+
+# Attach the GDP value to each city
+df_epi <- df_epi %>%
+  st_join(
+    shp_counties,
+    largest = TRUE,
+    left = TRUE
+  )
+
+
+
+gdp_data_off<- df_epi%>%select(ID_UC_G0, pc_A, pc_GCP)%>%
+  st_drop_geometry()
+
+write.csv(gdp_data_off , paste0(dir_index, country, "_uc_", "gdp_off.csv"), row.names = FALSE)
+
+rm(gdp_data_off, off_gdp)
+
+```
+
+

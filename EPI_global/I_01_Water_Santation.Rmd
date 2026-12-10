@@ -1,0 +1,226 @@
+---
+title: "02_Water_Sanitation"
+author: "Evelyn Sanchez"
+date: "2026-11-11"
+output: html_document
+---
+
+```{r}
+# ============================================================
+#  Water and Sanitation
+# ============================================================
+#  Calculate 4 indicators:
+# WATER
+# Probability of access to ANY improved water source: improved pipped+  improved groundwater + improved other = improved_water
+# Probability of access improved piped water= improved_pipped
+
+#SANITATION
+# Probability of access to ANY improved sanitation= improved san = san_sewerage + san_other
+# Probability of access to sewerage sanitation= san_sew
+
+```
+
+
+```{r}
+# =============================================================================
+#  Download to global data on WASH and save data and manifest in Global folder
+# =============================================================================
+#No to run for country analysis
+#Only run if you want to modify global datasets saved in Global folder: Retrieve data directly from the source using API
+
+#dir.create(file.path(dir_global, "WASH"), showWarnings = FALSE)
+dir_wash<-file.path(dir_global, "WASH/")
+
+#server <- "https://dataverse.lib.virginia.edu"
+#dataset_doi <- "doi:10.18130/V3/O58DEE"
+#dataset_version <- "5.0" #latest version
+
+#metadata_url <- paste0(
+#  server,
+#  "/api/datasets/:persistentId/versions/", dataset_version,
+#  "?persistentId=", URLencode(dataset_doi, reserved = TRUE)
+#)
+
+#metadata <- jsonlite::fromJSON(metadata_url)
+#stopifnot(metadata$status == "OK")
+
+# Extract the file catalogue and retain TIFF files
+#files <- metadata$data$files$dataFile
+
+#raster_files <- files[
+#  grepl("\\.tiff?$", files$filename, ignore.case = TRUE),
+#  c("id", "filename", "filesize", "md5")
+#]
+
+#raster_files <- raster_files[order(raster_files$filename), ]
+
+# Inspect the available filenames
+#print(raster_files[, c("filename", "filesize")], row.names = FALSE)
+
+#selected_files<-c("sanitation_prob_ImpS_Oth.tif", "sanitation_prob_ImpS_Sew.tif", "water_prob_ImpW_Grd.tif", "water_prob_ImpW_Oth.tif", "water_prob_ImpW_Pipe.tif")
+
+#if (!is.null(selected_files)) {
+#  stopifnot(all(selected_files %in% raster_files$filename))
+
+#  raster_files <- raster_files[
+#    match(selected_files, raster_files$filename),
+#  ]
+#}
+
+#raster_files$url <- paste0(
+#  server, "/api/access/datafile/", raster_files$id
+#)
+
+
+#options(timeout = max(1800, getOption("timeout")))
+
+#for (i in seq_len(nrow(raster_files))) {
+
+#  destination <- file.path(dir_wash, raster_files$filename[i])
+#  expected_md5 <- raster_files$md5[i]
+
+#  if (file.exists(destination) &&
+#      identical(unname(tools::md5sum(destination)), expected_md5)) {
+#    message("Already downloaded: ", raster_files$filename[i])
+#    next
+#  }
+#
+#  message("Downloading: ", raster_files$filename[i])
+#  temporary_file <- paste0(destination, ".part")
+#
+#  status <- download.file(
+#    raster_files$url[i],
+#    destfile = temporary_file,
+#    mode = "wb",
+#    method = "libcurl"
+#  )
+#
+#  if (status != 0L ||
+#      !identical(unname(tools::md5sum(temporary_file)), expected_md5)) {
+#    stop("Download failed verification: ", raster_files$filename[i])
+#  }
+#
+#  if (!file.copy(temporary_file, destination, overwrite = TRUE)) {
+ #   stop("Could not save: ", destination)
+ # }
+#
+#  unlink(temporary_file)
+#}
+
+# Save the selected file catalogue for subsequent runs
+#raster_files$dataset_doi <- dataset_doi
+#raster_files$dataset_version <- dataset_version
+#raster_files$catalogue_access_date <- as.character(Sys.Date())
+
+#document
+#write.csv(
+#  raster_files,
+##  file.path(dir_wash, "wash_manifest_v5.csv"),
+ # row.names = FALSE
+#)
+
+#manifest <- read.csv(
+#  file.path(dir_wash, "wash_manifest_v5.csv"),
+#  stringsAsFactors = FALSE
+#)
+
+#raster_paths <- file.path(dir_global, manifest$filename)
+
+# Keep each raster as a named element in a list
+#wash_rasters <- setNames(
+#  lapply(raster_paths, terra::rast),
+#  tools::file_path_sans_ext(manifest$filename)
+#)
+
+# See the available raster names
+#names(wash_rasters)
+
+# =============================================================================
+#  Retrieve rasters saved in global folder
+# =============================================================================
+
+#all improved water categories
+water_piped<-  rast(paste0(dir_wash, "water_prob_ImpW_Pipe.tif", sep=""))
+water_ground<-  rast(paste0(dir_wash, "water_prob_ImpW_Grd.tif", sep=""))
+water_other<-  rast(paste0(dir_wash, "water_prob_ImpW_Oth.tif", sep=""))
+
+#all improved sanitation
+san_sew <-  rast(paste0(dir_wash, "sanitation_prob_ImpS_Sew.tif", sep=""))
+san_other <-  rast(paste0(dir_wash, "sanitation_prob_ImpS_Oth.tif", sep=""))
+```
+
+
+```{r}
+# Create variables for IMPROVED WATER
+
+# Probability of access to ANY improved water source = improved_water
+# Probability of access improved piped water= improved_pipped
+
+# Addition preserves NA where any category is missing.
+improved_water <- water_piped + water_ground + water_other
+
+# 3. Transform city polygons to the water raster's CRS
+
+improved_water <- terra::project(improved_water, ghsl_pop, method = "bilinear")
+improved_piped <- terra::project(water_piped, ghsl_pop, method = "bilinear")
+uc_country <- st_transform(uc_country, crs(ghsl_pop))
+
+
+# Extract population-weighted mean (GHSL) of all improves then convert to percentage
+uc_country$impr_wat_pct <- 100 * exact_extract(
+  improved_water,
+  uc_country,
+  fun = "weighted_mean",
+  weights = ghsl_pop
+)
+
+# Extract population-weighted mean (GHSL) of all piped then convert to percentage
+uc_country$impr_pipwat_pct <- 100 * exact_extract(
+  improved_piped,
+  uc_country,
+  fun = "weighted_mean",
+  weights = ghsl_pop
+)
+```
+
+```{r}
+# Create variables for IMPROVED Sanitation
+
+# Probability of access to ANY improved sanitation= improved san = san_sewerage + san_other
+# Probability of access to sewerage sanitation= san_sew
+
+# Addition preserves NA where any category is missing.
+improved_san <- san_sew + san_other
+
+# 3. Transform city polygons to the water raster's CRS
+
+improved_san <- terra::project(improved_san, ghsl_pop, method = "bilinear")
+san_sew <- terra::project(san_sew, ghsl_pop, method = "bilinear")
+
+# Extract population-weighted mean (GHSL) of all improved sanitation then convert to percentage
+uc_country$impr_san_pct <- 100 * exact_extract(
+  improved_san,
+  uc_country,
+  fun = "weighted_mean",
+  weights = ghsl_pop
+)
+
+# Extract population-weighted mean (GHSL) of sewer sanitation then convert to percentage
+uc_country$san_swr_pct <- 100 * exact_extract(
+  san_sew,
+  uc_country,
+  fun = "weighted_mean",
+  weights = ghsl_pop)
+
+
+## Save
+uc_wash <- uc_country%>%select(ID_UC_G0, GC_UCN_MAI, impr_wat_pct, impr_pipwat_pct, san_swr_pct, impr_san_pct )%>%
+  st_drop_geometry()
+
+write.csv(uc_wash, paste0(dir_index, country,"_", "uc_wash.csv"), row.names = FALSE)
+message("WASH data processed and saved in CSV file : ", dir_index)
+
+rm(manifest, raster_files, files, metadata, metadata_url, uc_wash, improved_san, improved_piped, improved_water, san_other, san_sew, impr_wat_pct, impr_pipwat_pct, water_piped, water_ground, water_other)
+gc()
+```
+
